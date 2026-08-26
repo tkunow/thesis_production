@@ -1,0 +1,19 @@
+services:
+  web_api:
+    build:
+      context: .
+      dockerfile: web_api/Dockerfile
+    environment:
+      SOURCE_URL: ${SOURCE_URL:-${RTSP_URL:?SOURCE_URL oder RTSP_URL muss in .env gesetzt sein}}
+      JPEG_QUALITY: ${JPEG_QUALITY:-80}
+      OUTPUT_FPS: ${OUTPUT_FPS:-15}
+      TRACKING_FPS: ${TRACKING_FPS:-3}
+      RECONNECT_DELAY: ${RECONNECT_DELAY:-3}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped

@@ -1,0 +1,10 @@
+.git
+**/.git
+**/node_modules
+tracker/build
+**/__pycache__
+.env
+venv
+tracker/.git
+tracker/node_modules
+image_processing/__pycache__

@@ -3,12 +3,15 @@ from collections import deque
 from datetime import datetime
 from pathlib import Path
 import logging
+from time import perf_counter
 
 import cv2
 from PIL import Image
 from ultralytics import YOLO
 from ultralytics.utils import plotting
 from ultralytics.solutions.solutions import BaseSolution, SolutionResults, SolutionAnnotator
+
+from extended_solutions import ExtendedSolutionResults
 
 LOGGER = logging.getLogger("image-processing")
 
@@ -83,7 +86,7 @@ class CarTracker(BaseSolution):
         self.locked_ids.clear()
         self.frame_count = 0
 
-    def process(self, im0) -> SolutionResults:
+    def process(self, im0) -> ExtendedSolutionResults:
         """Process an input frame to track object
 
         Args:
@@ -94,11 +97,16 @@ class CarTracker(BaseSolution):
         """
         self.frame_count += 1
 
+        track_t0 = perf_counter()
         self.extract_tracks(im0)
+        track_t1 = perf_counter()
 
         annotator = SolutionAnnotator(im0, line_width=self.line_width)
+        track_t2 = perf_counter()
 
-        for box, track_id, cls, _ in zip(self.boxes, self.track_ids, self.clss, self.confs):
+        detection = list(zip(self.boxes, self.track_ids, self.clss, self.confs))
+
+        for box, track_id, cls, _ in detection:
             self.store_tracking_history(track_id, box)
 
             if track_id not in self.trk_hist:   # Initialize history if new track is found
@@ -118,12 +126,24 @@ class CarTracker(BaseSolution):
             annotator.box_label(box, label=label, color=plotting.colors(track_id, True))
 
         plot_im = annotator.result()
+        track_t3 = perf_counter()
 
         if self.locked_ids:
             if self.video_writer is None:
                 self.start_recording(plot_im)
             self.video_writer.write(plot_im)
 
+        track_t4 = perf_counter()
         self.display_output(plot_im)
 
-        return SolutionResults(plot_im=plot_im, total_tracks=len(self.track_ids))
+        LOGGER.info(f"inference + tracking ={(track_t1-track_t0)*1000:.1f} ms")
+        LOGGER.info(f"init SolutionAnnotator={(track_t2-track_t1)*1000:.1f} ms")
+        LOGGER.info(f"determine track history={(track_t3-track_t2)*1000:.1f} ms")
+        LOGGER.info(f"encode for recording={(track_t4-track_t3)*1000:.1f} ms")
+        
+
+        return ExtendedSolutionResults(
+            extracted_tracks=detection,
+            plot_im=plot_im,
+            total_tracks=len(self.track_ids),
+        )

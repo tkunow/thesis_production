@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from detect import CarTracker
+from distance_calc import AutomaticDistanceCalculation
 
 LOGGER = logging.getLogger("image-processing")
 IMGSZ = (384,640)
@@ -30,6 +31,7 @@ class StreamView:
         self.reconnect_delay = reconnect_delay
         self.calibration_enabled = False
         self.tracker_enabled = False
+        self.dist_calc_enabled = False
         self._stop_event = threading.Event()
         self._capture: cv2.VideoCapture | None = None
         self._tracking_condition = threading.Condition()
@@ -43,6 +45,11 @@ class StreamView:
             show=False,
             verbose=False,
             # classes=[3],  # VisDrone class 3 = car
+        )
+        self.dist_calc = AutomaticDistanceCalculation(
+            model=str(MYTRAIN), #Backup if CarTracker is Disabled
+            show=False,
+            verbose=False,
         )
 
         config = np.load(calibration_file)
@@ -62,7 +69,10 @@ class StreamView:
         return self.calibration_enabled
 
     def set_tracking(self, enabled: bool | None = None) -> bool:
-        self.tracker_enabled = not self.tracker_enabled if enabled is None else enabled
+        new_state = not self.tracker_enabled if enabled is None else enabled
+        if not new_state and self.dist_calc_enabled:
+            self.set_distance_calculation(False)
+        self.tracker_enabled = new_state
         if self.tracker_enabled:
             LOGGER.info("Objekterkennung und Tracking aktiviert")
         else:
@@ -73,6 +83,19 @@ class StreamView:
             self._tracking_condition.notify()
         return self.tracker_enabled
 
+    def set_distance_calculation(self, enabled: bool | None = None) -> bool:
+        if self.tracker_enabled:
+            self.dist_calc_enabled = not self.dist_calc_enabled if enabled is None else enabled
+        else:
+            self.dist_calc_enabled = False
+            LOGGER.error("Objekterkennung und Tracking muss aktiviert sein für die Distanzberechnung")
+
+        LOGGER.info(
+            "Distanzberechnung ist %s",
+            "aktiviert" if self.dist_calc_enabled else "deaktiviert",
+        )
+
+        return self.dist_calc_enabled
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -114,7 +137,10 @@ class StreamView:
             started_at = time.monotonic()
             try:
                 with self._tracker_lock:
-                    tracked_frame = self.car_tracker(frame).plot_im
+                    results = self.car_tracker(frame)
+                    tracked_frame = results.plot_im
+                    if self.dist_calc_enabled:
+                        tracked_frame = self.dist_calc(frame, results.extracted_tracks).plot_im
                 if self.tracker_enabled:
                     success, encoded = cv2.imencode(
                         ".jpg", tracked_frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality]

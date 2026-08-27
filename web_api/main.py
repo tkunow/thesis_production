@@ -139,7 +139,13 @@ async def stream() -> StreamingResponse:
 @app.get("/api/status")
 async def status() -> dict:
     age = time.time() - frames.updated_at if frames.updated_at else None
-    return {"ready": age is not None and age < 5, "frame_age_seconds": age}
+    return {
+        "ready": age is not None and age < 5,
+        "frame_age_seconds": age,
+        "calibration_enabled": stream_view.calibration_enabled if stream_view else False,
+        "tracking_enabled": stream_view.tracker_enabled if stream_view else False,
+        "distance_calc_enabled": stream_view.dist_calc_enabled if stream_view else False,
+    }
 
 
 @app.get("/health")
@@ -154,7 +160,16 @@ async def calibration() -> dict:
 @app.post("/api/tracking")
 async def tracking() -> dict:
     enabled = stream_view.set_tracking() if stream_view is not None else False
-    return {"status": "ok", "tracking_enabled": enabled}
+    return {
+        "status": "ok",
+        "tracking_enabled": enabled,
+        "distance_calc_enabled": stream_view.dist_calc_enabled if stream_view else False,
+    }
+
+@app.post("/api/distance")
+async def distance_calculation() -> dict:
+    enabled = stream_view.set_distance_calculation() if stream_view is not None else False
+    return {"status": "ok", "distance_calc_enabled": enabled}
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):

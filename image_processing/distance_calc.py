@@ -53,7 +53,7 @@ class AutomaticDistanceCalculation(solutions.DistanceCalculation):
 
         return [[int(ax), int(ay)], [int(bx), int(by)]]
 
-    def process(self, im0, ex_tracks: list[Any] | None = None) -> SolutionResults:
+    def process(self, im0, ex_tracks: list[Any] | None = None, conversion: float | None = None) -> SolutionResults:
         """Calculate the distance using existing tracks when supplied."""
         if ex_tracks is None:
             self.extract_tracks(im0)
@@ -102,13 +102,26 @@ class AutomaticDistanceCalculation(solutions.DistanceCalculation):
 
             pixels_distance = math.dist(points[0], points[1])
             LOGGER.info(f"Pixeldistanz zwischen {selected[0][1]}, {selected[1][1]} = {pixels_distance}")
+
+            meter_distance = None
+            if conversion is not None:
+                meter_distance = pixels_distance * conversion
+            LOGGER.info(f"Distanz Meter zwischen {selected[0][1]}, {selected[1][1]} = {meter_distance}")
             annotator.plot_distance_and_line(pixels_distance, points)
 
+        selected_track_ids = tuple(int(item[1]) for item in selected)
         plot_im = annotator.result()
         self.display_output(plot_im)
 
-        return SolutionResults(
+        meter_distance = None
+        if conversion is not None:
+            meter_distance = pixels_distance * conversion
+
+        result = SolutionResults(
             plot_im=plot_im,
             pixels_distance=pixels_distance,
+            meter_distance= meter_distance,
             total_tracks=len(detections),
         )
+        result.selected_track_ids = selected_track_ids
+        return result

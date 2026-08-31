@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Callable
 from collections import deque
 from datetime import datetime
 from pathlib import Path
@@ -28,7 +28,13 @@ class CarTracker(BaseSolution):
     """
 
 
-    def __init__(self, recording_dir: str | Path = "tracked", fps: float = 25.0, **kwargs: Any) -> None:
+    def __init__(self, recording_dir: str | Path = "tracked", fps: float = 25.0,
+                 min_track_observations: int = 1,
+                 on_vehicle_counted: Callable[[int, str, float], int | None] | None = None,
+                 on_video_started: Callable[[str], int | None] | None = None,
+                 on_video_finished: Callable[[int], None] | None = None,
+                 on_vehicle_linked: Callable[[int, int], None] | None = None,
+                 **kwargs: Any) -> None:
         # ``width`` and ``height`` used to be passed by the caller.  The frame
         # itself is the authoritative source, but accept them for compatibility.
         kwargs.pop("width", None)
@@ -36,7 +42,10 @@ class CarTracker(BaseSolution):
         super().__init__(**kwargs)
         self.trk_frame_ids = {}
         self.trk_hist = {}
-        self.max_hist = self.CFG["max_hist"]
+        # Tracking is deliberately executed at only 2-5 FPS. The Ultralytics
+        # default of five observations can therefore require several seconds
+        # and short-lived tracks would never produce an event.
+        self.max_hist = max(1, int(min_track_observations))
         self.frame_count = 0
         self.locked_ids = set()
         self.rec_path = Path(recording_dir)
@@ -44,6 +53,12 @@ class CarTracker(BaseSolution):
         self.fps = fps if fps > 0 else 25.0
         self.video_writer: cv2.VideoWriter | None = None
         self.filename: Path | None = None
+        self.video_id: int | None = None
+        self.vehicle_event_ids: dict[int, int] = {}
+        self.on_vehicle_counted = on_vehicle_counted
+        self.on_video_started = on_video_started
+        self.on_video_finished = on_video_finished
+        self.on_vehicle_linked = on_vehicle_linked
 
     def forget_tracks(self, track_ids):
         super().forget_tracks(track_ids)
@@ -51,6 +66,7 @@ class CarTracker(BaseSolution):
             self.trk_hist.pop(track_id, None)
             self.trk_frame_ids.pop(track_id, None)
             self.locked_ids.discard(track_id)
+            self.vehicle_event_ids.pop(int(track_id), None)
 
         # A recording is shared by all qualified tracks, so close it only after
         # the tracker has retired the final qualified ID.
@@ -72,18 +88,27 @@ class CarTracker(BaseSolution):
             self.video_writer.release()
             self.video_writer = None
             raise RuntimeError(f"Could not open recording file: {self.filename}")
+        if self.on_video_started:
+            self.video_id = self.on_video_started(str(self.filename))
+            if self.video_id is not None and self.on_vehicle_linked:
+                for event_id in self.vehicle_event_ids.values():
+                    self.on_vehicle_linked(self.video_id, event_id)
 
     def stop_recording(self) -> None:
         """Finalize the current recording, if one is open."""
         if self.video_writer is not None:
             self.video_writer.release()
             self.video_writer = None
+        if self.video_id is not None and self.on_video_finished:
+            self.on_video_finished(self.video_id)
+        self.video_id = None
 
     def reset(self) -> None:
         self.stop_recording()
         self.trk_frame_ids.clear()
         self.trk_hist.clear()
         self.locked_ids.clear()
+        self.vehicle_event_ids.clear()
         self.frame_count = 0
 
     def process(self, im0) -> ExtendedSolutionResults:
@@ -106,7 +131,8 @@ class CarTracker(BaseSolution):
 
         detection = list(zip(self.boxes, self.track_ids, self.clss, self.confs))
 
-        for box, track_id, cls, _ in detection:
+        for box, track_id, cls, confidence in detection:
+            track_id = int(track_id)
             self.store_tracking_history(track_id, box)
 
             if track_id not in self.trk_hist:   # Initialize history if new track is found
@@ -121,6 +147,19 @@ class CarTracker(BaseSolution):
                     self.locked_ids.add(track_id)
                     self.trk_hist.pop(track_id, None)
                     self.trk_frame_ids.pop(track_id, None)
+                    vehicle_class = self.names[int(cls)]
+                    if self.on_vehicle_counted and vehicle_class in {"car", "van", "truck", "bus"}:
+                        LOGGER.info(
+                            "Fahrzeug-Track bestätigt: %s, Track-ID %d, Beobachtungen %d",
+                            vehicle_class, track_id, self.max_hist,
+                        )
+                        event_id = self.on_vehicle_counted(track_id, vehicle_class, float(confidence))
+                        if event_id is not None:
+                            self.vehicle_event_ids[track_id] = event_id
+                            if self.video_id is not None and self.on_vehicle_linked:
+                                self.on_vehicle_linked(self.video_id, event_id)
+                    else:
+                        LOGGER.debug("Track-ID %d mit Klasse %s wird nicht gezählt", track_id, vehicle_class)
 
             label = f"{self.names[int(cls)]} ID {track_id}"
             annotator.box_label(box, label=label, color=plotting.colors(track_id, True))
@@ -136,10 +175,10 @@ class CarTracker(BaseSolution):
         track_t4 = perf_counter()
         self.display_output(plot_im)
 
-        LOGGER.info(f"inference + tracking ={(track_t1-track_t0)*1000:.1f} ms")
-        LOGGER.info(f"init SolutionAnnotator={(track_t2-track_t1)*1000:.1f} ms")
-        LOGGER.info(f"determine track history={(track_t3-track_t2)*1000:.1f} ms")
-        LOGGER.info(f"encode for recording={(track_t4-track_t3)*1000:.1f} ms")
+        #LOGGER.info(f"inference + tracking ={(track_t1-track_t0)*1000:.1f} ms")
+        #LOGGER.info(f"init SolutionAnnotator={(track_t2-track_t1)*1000:.1f} ms")
+        #LOGGER.info(f"determine track history={(track_t3-track_t2)*1000:.1f} ms")
+        #LOGGER.info(f"encode for recording={(track_t4-track_t3)*1000:.1f} ms")
         
 
         return ExtendedSolutionResults(

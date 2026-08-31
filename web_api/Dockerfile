@@ -22,8 +22,10 @@ COPY image_processing/stream.py .
 COPY image_processing/detect.py .
 COPY image_processing/distance_calc.py .
 COPY image_processing/extended_solutions.py .
+COPY persistence ./persistence
 COPY image_processing/matrix ./matrix
 COPY image_processing/models ./models
 COPY --from=frontend /frontend/build ./static
+RUN mkdir -p /app/data /app/tracked
 EXPOSE 8000
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

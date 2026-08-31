@@ -12,6 +12,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from stream import StreamView
+from persistence import EventReader
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
 LOGGER = logging.getLogger("web-api")
@@ -92,7 +93,8 @@ class FrameStore:
 
 frames = FrameStore()
 stream_view: StreamView | None = None
-
+database_path = Path(os.getenv("DATABASE_PATH", "/app/data/tracker.db"))
+event_reader = EventReader(database_path)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -111,9 +113,12 @@ async def lifespan(_: FastAPI):
         output_fps=float(os.getenv("OUTPUT_FPS", "15")),
         tracking_fps=float(os.getenv("TRACKING_FPS", "3")),
         reconnect_delay=float(os.getenv("RECONNECT_DELAY", "3")),
+        database_path=database_path,
+        distance_write_interval=float(os.getenv("DISTANCE_WRITE_INTERVAL", "1")),
     )
     processing_thread = threading.Thread(target=stream_view.run, name="image-processing", daemon=True)
     processing_thread.start()
+
     try:
         yield
     finally:
@@ -151,6 +156,16 @@ async def status() -> dict:
 @app.get("/health")
 async def health() -> dict:
     return {"status": "ok"}
+
+
+@app.get("/api/vehicles/count")
+async def vehicle_count() -> dict[str, int]:
+    return await asyncio.to_thread(event_reader.get_vehicle_count)
+
+
+@app.get("/api/vehicles/events")
+async def vehicle_events(limit: int = 50) -> list[dict]:
+    return await asyncio.to_thread(event_reader.get_recent_vehicle_events, limit)
 
 @app.post("/api/calibration")
 async def calibration() -> dict:

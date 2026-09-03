@@ -8,9 +8,10 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 from stream import StreamView
 from persistence import EventReader
 
@@ -152,8 +153,24 @@ async def vehicle_count() -> dict[str, int]:
     return await asyncio.to_thread(event_reader.get_vehicle_count)
 
 @app.get("/api/settings/triggerline")
-async def triggerline() -> dict[str, int]:
+async def get_triggerline() -> dict[str, int]:
     return await asyncio.to_thread(event_reader.get_trigger)
+
+class LineConfig(BaseModel):
+    line_start_x: int
+    line_start_y: int
+    line_end_x: int
+    line_end_y: int
+    line_width: int
+
+@app.post("/api/settings/triggerline")
+async def post_triggerline(config: LineConfig) -> dict[str, int]:
+    if stream_view is None:
+        raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
+    return await asyncio.to_thread(
+        stream_view.event_writer.save_triggerline,
+        config.model_dump(),
+    )
 
 @app.get("/api/vehicles/events")
 async def vehicle_events(limit: int = 50) -> list[dict]:

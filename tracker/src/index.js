@@ -49,6 +49,18 @@ export default function App() {
   const activateTriggerLine = async () => {
     if (drawTriggerEnabled) {
       setDrawTriggerEnabled(false);
+
+      const response = await fetch('/api/settings/triggerline', {
+        method: 'POST',
+        body: JSON.stringify(line),
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+      if (!response.ok) {
+        console.error('Trigger Linie konnte nicht gespeichert werden:', response.status);
+      }
+
       return;
     }
 
@@ -97,7 +109,11 @@ export default function App() {
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="min-w-0">
             <div className="overflow-hidden rounded-2xl border border-slate-800 bg-black shadow-2xl shadow-cyan-950/30">
-              <FrameCanvas lineEnable={drawTriggerEnabled} lineConfig={line} />
+              <FrameCanvas
+                lineEnable={drawTriggerEnabled}
+                lineConfig={line}
+                onLineChange={setLine}
+              />
             </div>
             <div className="my-6 flex flex-wrap gap-4">
               <Button onClick={activateCalibration} disabled={!online}>
@@ -115,7 +131,7 @@ export default function App() {
                 </span>
               )}
               <Button onClick={activateTriggerLine} disabled={!online}>
-                Trigger Linie {drawTriggerEnabled ? 'ausschalten' : 'einschalten'}
+                Trigger Linie {drawTriggerEnabled ? 'speichern' : 'einschalten'}
               </Button>
             </div>
             <Logger />

@@ -70,6 +70,22 @@ class EventWriter:
         self._commands.put((operation, future))
         return future.result(timeout=10)
 
+    def save_triggerline(self, config: dict[str, int]) -> dict[str, int]:
+        def operation(connection):
+            connection.execute(
+                """UPDATE settings
+                    SET line_start_x=?,
+                        line_start_y=?,
+                        line_end_x=?,
+                        line_end_y=?,
+                        line_width=?
+                    WHERE id=1
+                """,
+                (config["line_start_x"], config["line_start_y"], config["line_end_x"], config["line_end_y"], config["line_width"])
+            )
+            return config
+        return self._execute(operation)
+
     def record_vehicle(self, session_id: str, track_id: int, vehicle_class: str,
                        confidence: float | None = None, detected_at: str | None = None) -> int:
         timestamp = detected_at or utc_now()

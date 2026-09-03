@@ -123,6 +123,35 @@ GET /api/vehicles/events?limit=10
 ]
 ```
 
+#### `GET /api/settings/triggerline`
+
+Liefert die aktuell gespeicherte Konfiguration der Trigger-Linie.
+
+```json
+{
+  "line_start_x": 10,
+  "line_start_y": 10,
+  "line_end_x": 30,
+  "line_end_y": 10,
+  "line_width": 5
+}
+```
+
+#### `POST /api/settings/triggerline`
+
+Speichert eine neue Konfiguration der Trigger-Linie. Alle fünf Felder werden als
+Ganzzahlen erwartet. Die gespeicherte Konfiguration wird zurückgegeben.
+
+```json
+{
+  "line_start_x": 125,
+  "line_start_y": 240,
+  "line_end_x": 680,
+  "line_end_y": 245,
+  "line_width": 5
+}
+```
+
 #### `GET /health`
 
 Healthcheck des Containers.

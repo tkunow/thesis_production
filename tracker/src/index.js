@@ -1,0 +1,109 @@
+import React, { useEffect, useState } from 'react';
+import ReactDOM from 'react-dom/client';
+import './index.css';
+import Button from './components/Button.js';
+import Logger from './components/Logger.js';
+import Overview from './components/Overview.js';
+
+export default function App() {
+  const [online, setOnline] = useState(false);
+  const [calibrationEnabled, setCalibrationEnabled] = useState(false);
+  const [trackingEnabled, setTrackingEnabled] = useState(false);
+  const [distCalcEnabled, setDistCalcEnabled] = useState(false);
+
+  const activateCalibration = async () => {
+    try {
+      const response = await fetch('/api/calibration', { method: 'POST' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const result = await response.json();
+      setCalibrationEnabled(result.calibration_enabled);
+    } catch (error) {
+      console.error('Kalibrierung konnte nicht umgeschaltet werden:', error);
+    }
+  };
+
+  const activateTracking = async () => {
+    try {
+      const response = await fetch('/api/tracking', { method: 'POST' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const result = await response.json();
+      setTrackingEnabled(result.tracking_enabled);
+      setDistCalcEnabled(result.distance_calc_enabled);
+    } catch (error) {
+      console.error('Tracking konnte nicht umgeschaltet werden:', error);
+    }
+  };
+  const activateDistanceCalc = async () => {
+    try {
+      const response = await fetch('/api/distance', { method: 'POST' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const result = await response.json();
+      setDistCalcEnabled(result.distance_calc_enabled);
+    } catch (error) {
+      console.error('Distanzberechnung konnte nicht umgeschaltet werden:', error);
+    }
+  };
+
+  useEffect(() => {
+    const updateStatus = async () => {
+      try {
+        const response = await fetch('/api/status', { cache: 'no-store' });
+        const status = await response.json();
+        setOnline(status.ready);
+        setCalibrationEnabled(status.calibration_enabled);
+        setTrackingEnabled(status.tracking_enabled);
+        setDistCalcEnabled(status.distance_calc_enabled);
+      } catch {
+        setOnline(false);
+      }
+    };
+    updateStatus();
+    const timer = window.setInterval(updateStatus, 3000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <main className="min-h-screen bg-slate-950 px-4 py-8 text-slate-100 sm:px-8">
+      <section className="mx-auto max-w-screen-2xl">
+        <header className="mb-6 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-semibold uppercase tracking-[0.25em] text-cyan-400">Tracker</p>
+            <h1 className="mt-1 text-3xl font-bold">Camera Stream</h1>
+          </div>
+          <div className="flex items-center gap-2 rounded-full bg-slate-900 px-4 py-2 text-sm">
+            <span className={`h-2.5 w-2.5 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+            {online ? 'Live' : 'Warte auf Stream'}
+          </div>
+        </header>
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="min-w-0">
+            <div className="overflow-hidden rounded-2xl border border-slate-800 bg-black shadow-2xl shadow-cyan-950/30">
+              <img src="/api/stream" alt="Bearbeiteter Kamera-Livestream" className="aspect-video h-auto w-full object-contain" />
+            </div>
+            <div className="my-6 flex flex-wrap gap-4">
+              <Button onClick={activateCalibration} disabled={!online}>
+                Kalibrierung {calibrationEnabled ? 'ausschalten' : 'einschalten'}
+              </Button>
+              <Button onClick={activateTracking} disabled={!online}>
+                Tracking {trackingEnabled ? 'ausschalten' : 'einschalten'}
+              </Button>
+              <Button onClick={activateDistanceCalc} disabled={!online || !trackingEnabled}>
+                Distanzberechnung {distCalcEnabled ? 'ausschalten' : 'einschalten'}
+              </Button>
+              {!trackingEnabled && (
+                <span className="self-center text-sm text-slate-400">
+                  Distanzberechnung benötigt aktives Tracking
+                </span>
+              )}
+            </div>
+            <Logger />
+          </div>
+          <Overview />
+        </div>
+      </section>
+    </main>
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<App />);

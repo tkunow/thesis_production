@@ -32,6 +32,14 @@ CREATE TABLE IF NOT EXISTS distances (
     video_id INTEGER REFERENCES videos(id) ON DELETE SET NULL,
     CHECK (vehicle_one_event_id <> vehicle_two_event_id)
 );
+CREATE TABLE IF NOT EXISTS settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    line_start_x INTEGER NOT NULL DEFAULT 10,
+    line_start_y INTEGER NOT NULL DEFAULT 10,
+    line_end_x INTEGER NOT NULL DEFAULT 30,
+    line_end_y INTEGER NOT NULL DEFAULT 10,
+    line_width INTEGER NOT NULL DEFAULT 5
+);
 CREATE INDEX IF NOT EXISTS idx_vehicle_events_detected_at ON vehicle_events(detected_at);
 CREATE INDEX IF NOT EXISTS idx_distances_measured_at ON distances(measured_at);
 DROP VIEW IF EXISTS vehicle_count;
@@ -42,9 +50,10 @@ SELECT
     SUM(CASE WHEN date(detected_at, 'localtime') >=
                   date('now', 'localtime', 'weekday 0', '-6 days') THEN 1 ELSE 0 END) AS week
 FROM vehicle_events;
+INSERT OR IGNORE INTO settings (id) VALUES (1);
 """
 
-REQUIRED_TABLES = {"videos", "vehicle_events", "video_vehicle_events", "distances"}
+REQUIRED_TABLES = {"videos", "vehicle_events", "video_vehicle_events", "distances", "settings"}
 
 
 def configure_connection(connection: sqlite3.Connection) -> None:

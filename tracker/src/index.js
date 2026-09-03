@@ -4,12 +4,15 @@ import './index.css';
 import Button from './components/Button.js';
 import Logger from './components/Logger.js';
 import Overview from './components/Overview.js';
+import FrameCanvas from './components/Canvas.js';
 
 export default function App() {
   const [online, setOnline] = useState(false);
   const [calibrationEnabled, setCalibrationEnabled] = useState(false);
   const [trackingEnabled, setTrackingEnabled] = useState(false);
   const [distCalcEnabled, setDistCalcEnabled] = useState(false);
+  const [drawTriggerEnabled, setDrawTriggerEnabled] = useState(false);
+  const [line, setLine] = useState(null);
 
   const activateCalibration = async () => {
     try {
@@ -43,6 +46,22 @@ export default function App() {
       console.error('Distanzberechnung konnte nicht umgeschaltet werden:', error);
     }
   };
+  const activateTriggerLine = async () => {
+    if (drawTriggerEnabled) {
+      setDrawTriggerEnabled(false);
+      return;
+    }
+
+    try {
+      const response = await fetch('/api/settings/triggerline', {method: 'GET'});
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const result = await response.json();
+      setLine(result);
+      setDrawTriggerEnabled(true);
+    } catch (error) {
+      console.error('Trigger Linie kann nicht bearbeitet werden:', error);
+    }
+  }
 
   useEffect(() => {
     const updateStatus = async () => {
@@ -78,7 +97,7 @@ export default function App() {
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="min-w-0">
             <div className="overflow-hidden rounded-2xl border border-slate-800 bg-black shadow-2xl shadow-cyan-950/30">
-              <img src="/api/stream" alt="Bearbeiteter Kamera-Livestream" className="aspect-video h-auto w-full object-contain" />
+              <FrameCanvas lineEnable={drawTriggerEnabled} lineConfig={line} />
             </div>
             <div className="my-6 flex flex-wrap gap-4">
               <Button onClick={activateCalibration} disabled={!online}>
@@ -95,6 +114,9 @@ export default function App() {
                   Distanzberechnung benötigt aktives Tracking
                 </span>
               )}
+              <Button onClick={activateTriggerLine} disabled={!online}>
+                Trigger Linie {drawTriggerEnabled ? 'ausschalten' : 'einschalten'}
+              </Button>
             </div>
             <Logger />
           </div>

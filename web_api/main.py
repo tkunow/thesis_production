@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from stream import StreamView
 from persistence import EventReader
@@ -130,17 +130,6 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Tracker Stream API", lifespan=lifespan)
 
 
-@app.get("/api/stream")
-async def stream() -> StreamingResponse:
-    async def generate():
-        sequence = 0
-        while True:
-            frame, sequence = await frames.next_frame(sequence)
-            yield b"--frame\r\nContent-Type: image/jpeg\r\n" + f"Content-Length: {len(frame)}\r\n\r\n".encode() + frame + b"\r\n"
-
-    return StreamingResponse(generate(), media_type="multipart/x-mixed-replace; boundary=frame", headers={"Cache-Control": "no-store"})
-
-
 @app.get("/api/status")
 async def status() -> dict:
     age = time.time() - frames.updated_at if frames.updated_at else None
@@ -162,6 +151,9 @@ async def health() -> dict:
 async def vehicle_count() -> dict[str, int]:
     return await asyncio.to_thread(event_reader.get_vehicle_count)
 
+@app.get("/api/settings/triggerline")
+async def triggerline() -> dict[str, int]:
+    return await asyncio.to_thread(event_reader.get_trigger)
 
 @app.get("/api/vehicles/events")
 async def vehicle_events(limit: int = 50) -> list[dict]:
@@ -199,6 +191,18 @@ async def websocket_endpoint(websocket: WebSocket):
         pass
     finally:
         log_handler.unsubscribe(queue)
+
+
+@app.websocket("/ws/frames")
+async def frame_websocket(websocket: WebSocket):
+    await websocket.accept()
+    sequence = 0
+    try:
+        while True:
+            frame, sequence = await frames.next_frame(sequence)
+            await websocket.send_bytes(frame)
+    except WebSocketDisconnect:
+        pass
 
 frontend = Path(__file__).parent / "static"
 if frontend.exists():

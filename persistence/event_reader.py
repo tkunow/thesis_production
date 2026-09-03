@@ -44,3 +44,10 @@ class EventReader:
                 (safe_limit,),
             ).fetchall()
             return [dict(row) for row in rows]
+
+    def get_trigger(self) -> dict[str, int]:
+        with self._connect() as connection:
+            row = connection.execute(
+                """ Select line_start_x, line_start_y, line_end_x, line_end_y, line_width FROM settings"""
+            ).fetchone()
+            return dict(row)

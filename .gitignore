@@ -1,0 +1,7 @@
+/venv
+.env
+**/__pycache__/
+tracker/node_modules/
+tracker/build/
+storage/
+recordings/

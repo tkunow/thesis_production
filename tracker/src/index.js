@@ -64,15 +64,7 @@ export default function App() {
       return;
     }
 
-    try {
-      const response = await fetch('/api/settings/triggerline', {method: 'GET'});
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const result = await response.json();
-      setLine(result);
-      setDrawTriggerEnabled(true);
-    } catch (error) {
-      console.error('Trigger Linie kann nicht bearbeitet werden:', error);
-    }
+    setDrawTriggerEnabled(true);
   }
 
   useEffect(() => {
@@ -89,6 +81,19 @@ export default function App() {
       }
     };
     updateStatus();
+
+    const getLineConfig = async () => {
+      try {
+        const response = await fetch('/api/settings/triggerline', { method: 'GET' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const result = await response.json();
+        setLine(result);
+      } catch (error) {
+        console.error('Trigger Linie konnte nicht geladen werden:', error);
+      }
+    };
+    getLineConfig();
+
     const timer = window.setInterval(updateStatus, 3000);
     return () => window.clearInterval(timer);
   }, []);
@@ -131,7 +136,7 @@ export default function App() {
                 </span>
               )}
               <Button onClick={activateTriggerLine} disabled={!online}>
-                Trigger Linie {drawTriggerEnabled ? 'speichern' : 'einschalten'}
+                Trigger Linie {drawTriggerEnabled ? 'bearbeiten' : 'einschalten'}
               </Button>
             </div>
             <Logger />

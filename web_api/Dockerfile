@@ -20,7 +20,6 @@ RUN pip install --no-cache-dir wsproto==1.2.0 shapely==2.1.2
 COPY web_api/main.py .
 COPY image_processing/stream.py .
 COPY image_processing/detect.py .
-COPY image_processing/distance_calc.py .
 COPY image_processing/extended_solutions.py .
 COPY persistence ./persistence
 COPY image_processing/matrix ./matrix

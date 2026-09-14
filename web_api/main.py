@@ -115,7 +115,6 @@ async def lifespan(_: FastAPI):
         tracking_fps=float(os.getenv("TRACKING_FPS", "3")),
         reconnect_delay=float(os.getenv("RECONNECT_DELAY", "3")),
         database_path=database_path,
-        distance_write_interval=float(os.getenv("DISTANCE_WRITE_INTERVAL", "1")),
     )
     processing_thread = threading.Thread(target=stream_view.run, name="image-processing", daemon=True)
     processing_thread.start()
@@ -139,7 +138,6 @@ async def status() -> dict:
         "frame_age_seconds": age,
         "calibration_enabled": stream_view.calibration_enabled if stream_view else False,
         "tracking_enabled": stream_view.tracker_enabled if stream_view else False,
-        "distance_calc_enabled": stream_view.dist_calc_enabled if stream_view else False,
     }
 
 
@@ -187,13 +185,7 @@ async def tracking() -> dict:
     return {
         "status": "ok",
         "tracking_enabled": enabled,
-        "distance_calc_enabled": stream_view.dist_calc_enabled if stream_view else False,
     }
-
-@app.post("/api/distance")
-async def distance_calculation() -> dict:
-    enabled = stream_view.set_distance_calculation() if stream_view is not None else False
-    return {"status": "ok", "distance_calc_enabled": enabled}
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):

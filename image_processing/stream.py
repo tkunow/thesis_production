@@ -10,7 +10,6 @@ import cv2
 import numpy as np
 
 from detect import CarTracker
-from distance_calc import AutomaticDistanceCalculation
 from persistence import EventWriter
 
 LOGGER = logging.getLogger("image-processing")
@@ -26,7 +25,7 @@ class StreamView:
     def __init__(self, source_url: str, on_frame: Callable[[bytes], None], calibration_file: Path,
                  jpeg_quality: int = 80, output_fps: float = 15, tracking_fps: float = 3,
                  reconnect_delay: float = 3, database_path: str | Path = "data/tracker.db",
-                 distance_write_interval: float = 1.0) -> None:
+                 ) -> None:
         self.source_url = source_url
         self.on_frame = on_frame
         self.jpeg_quality = jpeg_quality
@@ -35,12 +34,8 @@ class StreamView:
         self.reconnect_delay = reconnect_delay
         self.session_id = str(uuid4())
         self.event_writer = EventWriter(database_path)
-        self.distance_write_interval = max(0.2, distance_write_interval)
-        self._last_distance_pair: tuple[int, int] | None = None
-        self._last_distance_write = 0.0
         self.calibration_enabled = False
         self.tracker_enabled = False
-        self.dist_calc_enabled = False
         self._stop_event = threading.Event()
         self._capture: cv2.VideoCapture | None = None
         self._tracking_condition = threading.Condition()
@@ -62,11 +57,6 @@ class StreamView:
             on_video_finished=self.event_writer.finish_video,
             on_vehicle_linked=self.event_writer.link_vehicle_to_video,
             # classes=[3],  # VisDrone class 3 = car
-        )
-        self.dist_calc = AutomaticDistanceCalculation(
-            model=str(MYTRAIN), #Backup if CarTracker is Disabled
-            show=False,
-            verbose=False,
         )
 
         config = np.load(calibration_file)
@@ -95,27 +85,6 @@ class StreamView:
             LOGGER.exception("Videoereignis konnte nicht gespeichert werden")
             return None
 
-    def _record_distance(self, result) -> None:
-        track_ids = getattr(result, "selected_track_ids", ())
-        if len(track_ids) != 2 or result.pixels_distance <= 0:
-            return
-        event_ids = tuple(self.car_tracker.vehicle_event_ids.get(track_id) for track_id in track_ids)
-        if None in event_ids:
-            return
-        pair = tuple(sorted(event_ids))
-        now = time.monotonic()
-        if pair == self._last_distance_pair and now - self._last_distance_write < self.distance_write_interval:
-            return
-        try:
-            self.event_writer.record_distance(
-                pair[0], pair[1], float(result.pixels_distance), float(result.meter_distance),
-                video_id=self.car_tracker.video_id,
-            )
-            self._last_distance_pair = pair
-            self._last_distance_write = now
-        except Exception:
-            LOGGER.exception("Distanzereignis konnte nicht gespeichert werden")
-
     def set_calibration(self, enabled: bool | None = None) -> bool:
         if self.calibration_enabled:
             LOGGER.info("Kalibrierung aktiviert")
@@ -127,8 +96,6 @@ class StreamView:
 
     def set_tracking(self, enabled: bool | None = None) -> bool:
         new_state = not self.tracker_enabled if enabled is None else enabled
-        if not new_state and self.dist_calc_enabled:
-            self.set_distance_calculation(False)
         self.tracker_enabled = new_state
         if self.tracker_enabled:
             LOGGER.info("Objekterkennung und Tracking aktiviert")
@@ -139,20 +106,6 @@ class StreamView:
         with self._tracking_condition:
             self._tracking_condition.notify()
         return self.tracker_enabled
-
-    def set_distance_calculation(self, enabled: bool | None = None) -> bool:
-        if self.tracker_enabled:
-            self.dist_calc_enabled = not self.dist_calc_enabled if enabled is None else enabled
-        else:
-            self.dist_calc_enabled = False
-            LOGGER.error("Objekterkennung und Tracking muss aktiviert sein für die Distanzberechnung")
-
-        LOGGER.info(
-            "Distanzberechnung ist %s",
-            "aktiviert" if self.dist_calc_enabled else "deaktiviert",
-        )
-
-        return self.dist_calc_enabled
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -196,10 +149,6 @@ class StreamView:
                 with self._tracker_lock:
                     results = self.car_tracker(frame)
                     tracked_frame = results.plot_im
-                    if self.dist_calc_enabled:
-                        distance_result = self.dist_calc(frame, results.extracted_tracks, self.conversion)
-                        tracked_frame = distance_result.plot_im
-                        self._record_distance(distance_result)
                 if self.tracker_enabled:
                     success, encoded = cv2.imencode(
                         ".jpg", tracked_frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality]
@@ -271,11 +220,8 @@ def main() -> None:
         tracking_fps=float(os.getenv("TRACKING_FPS", "3")),
         reconnect_delay=float(os.getenv("RECONNECT_DELAY", "3")),
         database_path=os.getenv("DATABASE_PATH", "data/tracker.db"),
-        distance_write_interval=float(os.getenv("DISTANCE_WRITE_INTERVAL", "1")),
     )
     view.set_tracking(True)
-    if os.getenv("DISTANCE_ENABLED", "false").lower() in {"1", "true", "yes"}:
-        view.set_distance_calculation(True)
     try:
         view.run()
     except KeyboardInterrupt:

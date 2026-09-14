@@ -22,16 +22,6 @@ CREATE TABLE IF NOT EXISTS video_vehicle_events (
     vehicle_event_id INTEGER NOT NULL REFERENCES vehicle_events(id) ON DELETE CASCADE,
     PRIMARY KEY (video_id, vehicle_event_id)
 );
-CREATE TABLE IF NOT EXISTS distances (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    measured_at TEXT NOT NULL,
-    vehicle_one_event_id INTEGER NOT NULL REFERENCES vehicle_events(id) ON DELETE CASCADE,
-    vehicle_two_event_id INTEGER NOT NULL REFERENCES vehicle_events(id) ON DELETE CASCADE,
-    pixel_distance REAL NOT NULL CHECK (pixel_distance >= 0),
-    meter_distance REAL CHECK (meter_distance IS NULL OR meter_distance >= 0),
-    video_id INTEGER REFERENCES videos(id) ON DELETE SET NULL,
-    CHECK (vehicle_one_event_id <> vehicle_two_event_id)
-);
 CREATE TABLE IF NOT EXISTS settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     line_start_x INTEGER NOT NULL DEFAULT 10,
@@ -41,7 +31,6 @@ CREATE TABLE IF NOT EXISTS settings (
     line_width INTEGER NOT NULL DEFAULT 5
 );
 CREATE INDEX IF NOT EXISTS idx_vehicle_events_detected_at ON vehicle_events(detected_at);
-CREATE INDEX IF NOT EXISTS idx_distances_measured_at ON distances(measured_at);
 DROP VIEW IF EXISTS vehicle_count;
 CREATE VIEW vehicle_count AS
 SELECT
@@ -53,7 +42,7 @@ FROM vehicle_events;
 INSERT OR IGNORE INTO settings (id) VALUES (1);
 """
 
-REQUIRED_TABLES = {"videos", "vehicle_events", "video_vehicle_events", "distances", "settings"}
+REQUIRED_TABLES = {"videos", "vehicle_events", "video_vehicle_events", "settings"}
 
 
 def configure_connection(connection: sqlite3.Connection) -> None:

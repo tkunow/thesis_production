@@ -125,26 +125,6 @@ class EventWriter:
             (video_id, vehicle_event_id),
         ))
 
-    def record_distance(self, vehicle_one_event_id: int, vehicle_two_event_id: int,
-                        pixel_distance: float, meter_distance: float | None = None,
-                        video_id: int | None = None, measured_at: str | None = None) -> int:
-        if vehicle_one_event_id == vehicle_two_event_id:
-            raise ValueError("Eine Distanzmessung benötigt zwei verschiedene Fahrzeuge")
-        timestamp = measured_at or utc_now()
-
-        def operation(connection):
-            cursor = connection.execute(
-                """INSERT INTO distances
-                   (measured_at, vehicle_one_event_id, vehicle_two_event_id,
-                    pixel_distance, meter_distance, video_id)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
-                (timestamp, vehicle_one_event_id, vehicle_two_event_id,
-                 pixel_distance, meter_distance, video_id),
-            )
-            return int(cursor.lastrowid)
-
-        return self._execute(operation)
-
     def stop(self) -> None:
         if not self._started:
             return

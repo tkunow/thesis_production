@@ -10,7 +10,7 @@ export default function App() {
   const [online, setOnline] = useState(false);
   const [calibrationEnabled, setCalibrationEnabled] = useState(false);
   const [trackingEnabled, setTrackingEnabled] = useState(false);
-  const [distCalcEnabled, setDistCalcEnabled] = useState(false);
+  const [triggerEnabled, setTriggerEnabled] = useState(false);
   const [drawTriggerEnabled, setDrawTriggerEnabled] = useState(false);
   const [line, setLine] = useState(null);
 
@@ -31,19 +31,16 @@ export default function App() {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const result = await response.json();
       setTrackingEnabled(result.tracking_enabled);
-      setDistCalcEnabled(result.distance_calc_enabled);
     } catch (error) {
       console.error('Tracking konnte nicht umgeschaltet werden:', error);
     }
   };
-  const activateDistanceCalc = async () => {
+  const activateTrigger = async () => {
     try {
-      const response = await fetch('/api/distance', { method: 'POST' });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const result = await response.json();
-      setDistCalcEnabled(result.distance_calc_enabled);
+      setTriggerEnabled(!triggerEnabled);
+      console.log('Trigger umgeschaltet:', triggerEnabled);
     } catch (error) {
-      console.error('Distanzberechnung konnte nicht umgeschaltet werden:', error);
+      console.error('Trigger konnte nicht umgeschaltet werden:', error);
     }
   };
   const activateTriggerLine = async () => {
@@ -75,7 +72,6 @@ export default function App() {
         setOnline(status.ready);
         setCalibrationEnabled(status.calibration_enabled);
         setTrackingEnabled(status.tracking_enabled);
-        setDistCalcEnabled(status.distance_calc_enabled);
       } catch {
         setOnline(false);
       }
@@ -127,16 +123,11 @@ export default function App() {
               <Button onClick={activateTracking} disabled={!online}>
                 Tracking {trackingEnabled ? 'ausschalten' : 'einschalten'}
               </Button>
-              <Button onClick={activateDistanceCalc} disabled={!online || !trackingEnabled}>
-                Distanzberechnung {distCalcEnabled ? 'ausschalten' : 'einschalten'}
+              <Button onClick={activateTrigger} disabled={!online || !trackingEnabled}>
+                Trigger {triggerEnabled ? 'ausschalten' : 'einschalten'}
               </Button>
-              {!trackingEnabled && (
-                <span className="self-center text-sm text-slate-400">
-                  Distanzberechnung benötigt aktives Tracking
-                </span>
-              )}
               <Button onClick={activateTriggerLine} disabled={!online}>
-                Trigger Linie {drawTriggerEnabled ? 'bearbeiten' : 'einschalten'}
+                Trigger Linie {drawTriggerEnabled ? 'speichern' : 'bearbeiten'}
               </Button>
             </div>
             <Logger />

@@ -187,6 +187,14 @@ async def tracking() -> dict:
         "tracking_enabled": enabled,
     }
 
+@app.post("/api/counter")
+async def counter() -> dict:
+    enabled = stream_view.set_counter() if stream_view is not None else False
+    return {
+        "status": "ok",
+        "counter_enabled": enabled,
+    }
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()

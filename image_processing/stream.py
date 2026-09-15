@@ -10,7 +10,9 @@ import cv2
 import numpy as np
 
 from detect import CarTracker
+from counter import VehicleCounter
 from persistence import EventWriter
+from custom_types import Line, Point
 
 LOGGER = logging.getLogger("image-processing")
 IMGSZ = (384,640)
@@ -36,6 +38,7 @@ class StreamView:
         self.event_writer = EventWriter(database_path)
         self.calibration_enabled = False
         self.tracker_enabled = False
+        self.counter_enabled = False
         self._stop_event = threading.Event()
         self._capture: cv2.VideoCapture | None = None
         self._tracking_condition = threading.Condition()
@@ -57,6 +60,9 @@ class StreamView:
             on_video_finished=self.event_writer.finish_video,
             on_vehicle_linked=self.event_writer.link_vehicle_to_video,
             # classes=[3],  # VisDrone class 3 = car
+        )
+        self.vehicle_counter = VehicleCounter(
+            trigger_line=Line(Point(322, 342), Point(330, 36))
         )
 
         config = np.load(calibration_file)
@@ -107,6 +113,15 @@ class StreamView:
             self._tracking_condition.notify()
         return self.tracker_enabled
 
+    def set_counter(self, enabled: bool | None = None) -> bool:
+        new_state = not self.counter_enabled if enabled is None else enabled
+        self.counter_enabled = new_state
+        if self.counter_enabled:
+            LOGGER.info("Digitaler Trigger aktiviert")
+        else:
+            LOGGER.info("Digitaler Trigger deaktiviert")
+        return self.counter_enabled
+
     def stop(self) -> None:
         self._stop_event.set()
         with self._tracking_condition:
@@ -149,6 +164,11 @@ class StreamView:
                 with self._tracker_lock:
                     results = self.car_tracker(frame)
                     tracked_frame = results.plot_im
+
+                    if self.counter_enabled:
+                        distance_result = self.vehicle_counter(frame, results.extracted_tracks)
+                        tracked_frame = distance_result.plot_im
+
                 if self.tracker_enabled:
                     success, encoded = cv2.imencode(
                         ".jpg", tracked_frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality]

@@ -21,6 +21,8 @@ COPY web_api/main.py .
 COPY image_processing/stream.py .
 COPY image_processing/detect.py .
 COPY image_processing/extended_solutions.py .
+COPY image_processing/counter.py .
+COPY image_processing/custom_types.py .
 COPY persistence ./persistence
 COPY image_processing/matrix ./matrix
 COPY image_processing/models ./models

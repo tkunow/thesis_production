@@ -37,8 +37,10 @@ export default function App() {
   };
   const activateTrigger = async () => {
     try {
-      setTriggerEnabled(!triggerEnabled);
-      console.log('Trigger umgeschaltet:', triggerEnabled);
+      const response = await fetch('/api/counter', { method: 'POST' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const result = await response.json();
+      setTriggerEnabled(result.counter_enabled);
     } catch (error) {
       console.error('Trigger konnte nicht umgeschaltet werden:', error);
     }

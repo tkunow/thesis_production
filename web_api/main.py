@@ -18,6 +18,11 @@ from persistence import EventReader
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
 LOGGER = logging.getLogger("web-api")
 
+class LineConfig(BaseModel):
+    line_start_x: int
+    line_start_y: int
+    line_end_x: int
+    line_end_y: int
 
 class WebSocketLogHandler(logging.Handler):
     """Forwards log records to bounded asyncio queues without blocking worker threads."""
@@ -129,37 +134,35 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Tracker Stream API", lifespan=lifespan)
 
-
 @app.get("/api/status")
 async def status() -> dict:
-    age = time.time() - frames.updated_at if frames.updated_at else None
     return {
-        "ready": age is not None and age < 5,
-        "frame_age_seconds": age,
         "calibration_enabled": stream_view.calibration_enabled if stream_view else False,
         "tracking_enabled": stream_view.tracker_enabled if stream_view else False,
+        "trigger_enabled": stream_view.counter_enabled if stream_view else False,
     }
 
-
+# TODO: check Database, check video stream
 @app.get("/health")
 async def health() -> dict:
     return {"status": "ok"}
-
 
 @app.get("/api/vehicles/count")
 async def vehicle_count() -> dict[str, int]:
     return await asyncio.to_thread(event_reader.get_vehicle_count)
 
+# TODO: Send the current vehicle in the frame
+@app.get("/api/vehicles/current")
+async def vehicle_current() -> dict:
+    return {}
+
+@app.get("/api/vehicles/events")
+async def vehicle_events(limit: int = 50) -> list[dict]:
+    return await asyncio.to_thread(event_reader.get_recent_vehicle_events, limit)
+
 @app.get("/api/settings/triggerline")
 async def get_triggerline() -> dict[str, int]:
     return await asyncio.to_thread(event_reader.get_trigger)
-
-class LineConfig(BaseModel):
-    line_start_x: int
-    line_start_y: int
-    line_end_x: int
-    line_end_y: int
-    line_width: int
 
 @app.post("/api/settings/triggerline")
 async def post_triggerline(config: LineConfig) -> dict[str, int]:
@@ -170,9 +173,68 @@ async def post_triggerline(config: LineConfig) -> dict[str, int]:
         config.model_dump(),
     )
 
-@app.get("/api/vehicles/events")
-async def vehicle_events(limit: int = 50) -> list[dict]:
-    return await asyncio.to_thread(event_reader.get_recent_vehicle_events, limit)
+@app.get("/api/settings/roi")
+async def get_roi() -> list:
+    return await asyncio.to_thread(event_reader.get_roi)
+
+# TODO: save roi in DB
+@app.post("/api/settings/roi")
+async def post_roi() -> list:
+    return []
+
+@app.get("/api/settings/model")
+async def get_model() -> dict[str, int]:
+    return await asyncio.to_thread(event_reader.get_current_model)
+
+@app.get("/api/settings/all_model")
+async def get_all_model() -> list[dict[str, int]]:
+    return await asyncio.to_thread(event_reader.get_all_model)
+
+# TODO: Set model for detection
+@app.post("/api/settings/model")
+async def post_models() -> dict:
+    return {}
+
+@app.get("/api/settings/tracker")
+async def get_tracker() -> list:
+    return await asyncio.to_thread(event_reader.get_current_tracker)
+
+@app.get("/api/settings/all_tracker")
+async def get_all_tracker() -> list:
+    return await asyncio.to_thread(event_reader.get_all_tracker)
+
+# TODO: Set tracker for tracking
+@app.post("/api/settings/tracker")
+async def post_tracker() -> dict:
+    return {}
+
+# TODO: Reset System (config, DB, Videofiles)
+@app.get("/api/settings/reset")
+async def reset() -> dict:
+    return {}
+
+# TODO: Make Backup
+@app.post("/api/settings/backup")
+async def backup() -> dict:
+    return {}
+
+@app.get("/api/settings/loglevel")
+async def get_loglevel() -> dict[str, int]:
+    return await asyncio.to_thread(event_reader.get_loglevel)
+
+# TODO: Set current Loglevel
+@app.post("/api/settings/loglevel")
+async def post_loglevel() -> dict:
+    return {}
+
+# TODO: Implement record in backend
+@app.post("/api/settings/record")
+async def post_record() -> dict:
+    return {}
+
+@app.get("/api/settings/record")
+async def get_record() -> dict:
+    return await asyncio.to_thread(event_reader.get_recording_setting)
 
 @app.post("/api/calibration")
 async def calibration() -> dict:
@@ -195,7 +257,7 @@ async def counter() -> dict:
         "counter_enabled": enabled,
     }
 
-@app.websocket("/ws")
+@app.websocket("/ws/log")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
     queue, history = log_handler.subscribe()
@@ -208,7 +270,6 @@ async def websocket_endpoint(websocket: WebSocket):
         pass
     finally:
         log_handler.unsubscribe(queue)
-
 
 @app.websocket("/ws/frames")
 async def frame_websocket(websocket: WebSocket):
@@ -232,3 +293,13 @@ if frontend.exists():
         if path and requested.is_relative_to(frontend.resolve()) and requested.is_file():
             return FileResponse(requested)
         return FileResponse(frontend / "index.html")
+
+#@app.get("/api/status")
+#async def status() -> dict:
+#    age = time.time() - frames.updated_at if frames.updated_at else None
+#    return {
+#        "ready": age is not None and age < 5,
+#        "frame_age_seconds": age,
+#        "calibration_enabled": stream_view.calibration_enabled if stream_view else False,
+#        "tracking_enabled": stream_view.tracker_enabled if stream_view else False,
+#    }

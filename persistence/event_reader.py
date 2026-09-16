@@ -48,6 +48,81 @@ class EventReader:
     def get_trigger(self) -> dict[str, int]:
         with self._connect() as connection:
             row = connection.execute(
-                """ Select line_start_x, line_start_y, line_end_x, line_end_y, line_width FROM settings"""
+                """ Select line_start_x, line_start_y, line_end_x, line_end_y
+                FROM settings
+                WHERE settings.id == 1
+                """
+            ).fetchone()
+            return dict(row)
+
+    def get_roi(self) -> dict[str, int]:
+        with self._connect() as connection:
+            row = connection.execute(
+                """ SELECT roi_left_up_x, roi_left_up_y, roi_right_down_x, roi_right_down_y
+                    FROM settings
+                    WHERE settings.id == 1
+                """
+            ).fetchone()
+            return dict(row)
+
+    def get_current_model(self) -> dict[str, int]:
+        with self._connect() as connection:
+            row = connection.execute(
+                """SELECT model.name AS model_name
+                    FROM settings 
+                    INNER JOIN model ON settings.model == model.id 
+                    WHERE settings.id == 1
+                """
+            ).fetchone()
+            return dict(row)
+
+    def get_all_model(self) -> list[dict[str, int]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """SELECT * 
+                    FROM model 
+                    ORDER BY id
+                """
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def get_current_tracker(self) -> dict[str, int]:
+        with self._connect() as connection:
+            row = connection.execute(
+                """SELECT tracker.name AS tracker_name 
+                    FROM settings 
+                    INNER JOIN tracker ON settings.tracker == tracker.id
+                    WHERE settings.id == 1
+                """
+            ).fetchone()
+            return dict(row)
+
+    def get_all_tracker(self) -> list[dict[str, int]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """SELECT * 
+                    FROM tracker 
+                    ORDER BY id
+                """
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def get_recording_setting(self) -> dict[str, int]:
+        with self._connect() as connection:
+            row = connection.execute(
+                """SELECT recording
+                    FROM settings
+                    WHERE id == 1
+                """
+            ).fetchone()
+            return dict(row)
+
+    def get_loglevel(self) -> dict[str, int]:
+        with self._connect() as connection:
+            row = connection.execute(
+                """ SELECT loglevel
+                    FROM settings
+                    WHERE settings.id == 1
+                """
             ).fetchone()
             return dict(row)

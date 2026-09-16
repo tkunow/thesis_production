@@ -1,12 +1,9 @@
 import sqlite3
 
-
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS videos (
+CREATE TABLE IF NOT EXISTS photo (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    video_path TEXT NOT NULL UNIQUE,
-    started_at TEXT NOT NULL,
-    ended_at TEXT
+    path TEXT NOT NULL UNIQUE
 );
 CREATE TABLE IF NOT EXISTS vehicle_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -17,10 +14,10 @@ CREATE TABLE IF NOT EXISTS vehicle_events (
     confidence REAL,
     UNIQUE (session_id, track_id)
 );
-CREATE TABLE IF NOT EXISTS video_vehicle_events (
-    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS photo_vehicle_events (
+    photo_id INTEGER NOT NULL REFERENCES photo(id) ON DELETE CASCADE,
     vehicle_event_id INTEGER NOT NULL REFERENCES vehicle_events(id) ON DELETE CASCADE,
-    PRIMARY KEY (video_id, vehicle_event_id)
+    PRIMARY KEY (photo_id, vehicle_event_id)
 );
 CREATE TABLE IF NOT EXISTS settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -28,7 +25,28 @@ CREATE TABLE IF NOT EXISTS settings (
     line_start_y INTEGER NOT NULL DEFAULT 10,
     line_end_x INTEGER NOT NULL DEFAULT 30,
     line_end_y INTEGER NOT NULL DEFAULT 10,
-    line_width INTEGER NOT NULL DEFAULT 5
+    roi_left_up_x INTEGER NOT NULL DEFAULT 0,
+    roi_left_up_y INTEGER NOT NULL DEFAULT 0,
+    roi_right_down_x INTEGER NOT NULL DEFAULT 320,
+    roi_right_down_y INTEGER NOT NULL DEFAULT 320,
+    current_model INTEGER NOT NULL REFERENCES model(id) DEFAULT 2,
+    current_tracker INTEGER NOT NULL REFERENCES tracker(id) DEFAULT 2,
+    backup_path TEXT NOT NULL DEFAULT backup,
+    loglevel INTEGER NOT NULL DEFAULT 1,
+    log_path TEXT NOT NULL DEFAULT log,
+    recording Integer NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS model (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    path TEXT NOT NULL,
+    UNIQUE(name, path)
+);
+CREATE TABLE IF NOT EXISTS tracker (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    path TEXT NOT NULL,
+    UNIQUE(name, path)
 );
 CREATE INDEX IF NOT EXISTS idx_vehicle_events_detected_at ON vehicle_events(detected_at);
 DROP VIEW IF EXISTS vehicle_count;
@@ -39,10 +57,12 @@ SELECT
     SUM(CASE WHEN date(detected_at, 'localtime') >=
                   date('now', 'localtime', 'weekday 0', '-6 days') THEN 1 ELSE 0 END) AS week
 FROM vehicle_events;
+INSERT OR REPLACE INTO model (id, name, path) VALUES (1, "pythorch", "/path/pytorch"), (2, "mytrain", "/path/mytrain");
+INSERT OR REPLACE INTO tracker (id, name, path) VALUES (1, "deepsort", "/path/deepsort"), (2, "bytetracker", "/path/bytetracker");
 INSERT OR IGNORE INTO settings (id) VALUES (1);
 """
 
-REQUIRED_TABLES = {"videos", "vehicle_events", "video_vehicle_events", "settings"}
+REQUIRED_TABLES = {"photo", "vehicle_events", "photo_vehicle_events", "settings", "model", "tracker"}
 
 
 def configure_connection(connection: sqlite3.Connection) -> None:

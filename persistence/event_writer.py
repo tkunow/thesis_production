@@ -78,12 +78,74 @@ class EventWriter:
                         line_start_y=?,
                         line_end_x=?,
                         line_end_y=?,
-                        line_width=?
                     WHERE id=1
                 """,
-                (config["line_start_x"], config["line_start_y"], config["line_end_x"], config["line_end_y"], config["line_width"])
+                (config["line_start_x"], config["line_start_y"], config["line_end_x"], config["line_end_y"])
             )
             return config
+        return self._execute(operation)
+
+    def save_roi(self, config: dict[str, int]) -> dict[str, int]:
+        def operation(connection):
+            connection.execute(
+                """UPDATE settings
+                    SET roi_left_up_x=?,
+                        roi_left_up_y=?,
+                        roi_right_down_x=?,
+                        roi_right_down_y=?,
+                    WHERE id=1
+                """,
+                (config["roi_left_up_x"], config["roi_left_up_y"], config["roi_left_down_x"], config["roi_left_down_y"])
+            )
+            return config
+        return self._execute(operation)
+
+    def set_model(self, model: int) -> int:
+        def operation(connection):
+            connection.execute(
+                """UPDATE settings
+                    SET current_model=?
+                    WHERE id=1
+                """,
+                (model)
+            )
+            return model
+        return self._execute(operation)
+
+    def set_tracker(self, tracker: int) -> int:
+        def operation(connection):
+            connection.execute(
+                """UPDATE settings
+                    SET current_tracker=?
+                    WHERE id=1
+                """,
+                (tracker)
+            )
+            return tracker
+        return self._execute(operation)
+
+    def set_loglevel(self, loglevel: int) -> int:
+        def operation(connection):
+            connection.execute(
+                """UPDATE settings
+                    SET loglevel=?
+                    WHERE id=1
+                """,
+                (loglevel)
+            )
+            return loglevel
+        return self._execute(operation)
+
+    def set_recording_setting(self, activate: int) -> int:
+        def operation(connection):
+            connection.execute(
+                """UPDATE settings
+                    SET recording=?
+                    WHERE id=1
+                """,
+                (activate)
+            )
+            return activate
         return self._execute(operation)
 
     def record_vehicle(self, session_id: str, track_id: int, vehicle_class: str,
@@ -106,23 +168,16 @@ class EventWriter:
 
         return self._execute(operation)
 
-    def record_video(self, video_path: str, started_at: str | None = None) -> int:
-        timestamp = started_at or utc_now()
+    def record_photo(self, photo_path: str) -> int:
         return self._execute(lambda connection: int(connection.execute(
-            "INSERT INTO videos(video_path, started_at) VALUES (?, ?)",
-            (video_path, timestamp),
+            "INSERT INTO photo(photo) VALUES (?)",
+            (photo_path),
         ).lastrowid))
 
-    def finish_video(self, video_id: int, ended_at: str | None = None) -> None:
-        timestamp = ended_at or utc_now()
+    def link_vehicle_to_photo(self, photo_id: int, vehicle_event_id: int) -> None:
         self._execute(lambda connection: connection.execute(
-            "UPDATE videos SET ended_at=? WHERE id=?", (timestamp, video_id)
-        ))
-
-    def link_vehicle_to_video(self, video_id: int, vehicle_event_id: int) -> None:
-        self._execute(lambda connection: connection.execute(
-            "INSERT OR IGNORE INTO video_vehicle_events(video_id, vehicle_event_id) VALUES (?, ?)",
-            (video_id, vehicle_event_id),
+            "INSERT OR IGNORE INTO photo_vehicle_events(photo_id, vehicle_event_id) VALUES (?, ?)",
+            (photo_id, vehicle_event_id),
         ))
 
     def stop(self) -> None:

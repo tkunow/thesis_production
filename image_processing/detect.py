@@ -31,8 +31,6 @@ class CarTracker(BaseSolution):
     def __init__(self, recording_dir: str | Path = "tracked", fps: float = 25.0,
                  min_track_observations: int = 1,
                  on_vehicle_counted: Callable[[int, str, float], int | None] | None = None,
-                 on_video_started: Callable[[str], int | None] | None = None,
-                 on_video_finished: Callable[[int], None] | None = None,
                  on_vehicle_linked: Callable[[int, int], None] | None = None,
                  **kwargs: Any) -> None:
         # ``width`` and ``height`` used to be passed by the caller.  The frame
@@ -51,13 +49,9 @@ class CarTracker(BaseSolution):
         self.rec_path = Path(recording_dir)
         self.rec_path.mkdir(parents=True, exist_ok=True)
         self.fps = fps if fps > 0 else 25.0
-        self.video_writer: cv2.VideoWriter | None = None
         self.filename: Path | None = None
-        self.video_id: int | None = None
         self.vehicle_event_ids: dict[int, int] = {}
         self.on_vehicle_counted = on_vehicle_counted
-        self.on_video_started = on_video_started
-        self.on_video_finished = on_video_finished
         self.on_vehicle_linked = on_vehicle_linked
 
     def forget_tracks(self, track_ids):
@@ -73,38 +67,7 @@ class CarTracker(BaseSolution):
         if not self.locked_ids:
             self.reset()
 
-    def start_recording(self, frame) -> None:
-        """Open a new MP4 file for the current group of tracked objects."""
-        LOGGER.info("Fahrzeug in Bild, starte Aufnahme")
-        height, width = frame.shape[:2]
-        self.filename = self.rec_path / f"objects_{datetime.now():%Y-%m-%d_%H-%M-%S_%f}.mp4"
-        self.video_writer = cv2.VideoWriter(
-            str(self.filename),
-            cv2.VideoWriter_fourcc(*"mp4v"),
-            self.fps,
-            (width, height),
-        )
-        if not self.video_writer.isOpened():
-            self.video_writer.release()
-            self.video_writer = None
-            raise RuntimeError(f"Could not open recording file: {self.filename}")
-        if self.on_video_started:
-            self.video_id = self.on_video_started(str(self.filename))
-            if self.video_id is not None and self.on_vehicle_linked:
-                for event_id in self.vehicle_event_ids.values():
-                    self.on_vehicle_linked(self.video_id, event_id)
-
-    def stop_recording(self) -> None:
-        """Finalize the current recording, if one is open."""
-        if self.video_writer is not None:
-            self.video_writer.release()
-            self.video_writer = None
-        if self.video_id is not None and self.on_video_finished:
-            self.on_video_finished(self.video_id)
-        self.video_id = None
-
     def reset(self) -> None:
-        self.stop_recording()
         self.trk_frame_ids.clear()
         self.trk_hist.clear()
         self.locked_ids.clear()
@@ -156,8 +119,6 @@ class CarTracker(BaseSolution):
                         event_id = self.on_vehicle_counted(track_id, vehicle_class, float(confidence))
                         if event_id is not None:
                             self.vehicle_event_ids[track_id] = event_id
-                            if self.video_id is not None and self.on_vehicle_linked:
-                                self.on_vehicle_linked(self.video_id, event_id)
                     else:
                         LOGGER.debug("Track-ID %d mit Klasse %s wird nicht gezählt", track_id, vehicle_class)
 
@@ -166,11 +127,6 @@ class CarTracker(BaseSolution):
 
         plot_im = annotator.result()
         track_t3 = perf_counter()
-
-        if self.locked_ids:
-            if self.video_writer is None:
-                self.start_recording(plot_im)
-            self.video_writer.write(plot_im)
 
         track_t4 = perf_counter()
         self.display_output(plot_im)

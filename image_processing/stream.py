@@ -56,9 +56,7 @@ class StreamView:
             conf=0.6,
             recording_dir=os.getenv("RECORDING_DIR", "tracked"),
             on_vehicle_counted=self._record_vehicle,
-            on_video_started=self._record_video,
-            on_video_finished=self.event_writer.finish_video,
-            on_vehicle_linked=self.event_writer.link_vehicle_to_video,
+            on_vehicle_linked=self.event_writer.link_vehicle_to_photo,
             # classes=[3],  # VisDrone class 3 = car
         )
         self.vehicle_counter = VehicleCounter(
@@ -84,11 +82,11 @@ class StreamView:
             LOGGER.exception("Fahrzeugereignis konnte nicht gespeichert werden")
             return None
 
-    def _record_video(self, video_path: str) -> int | None:
+    def _record_photo(self, photo_path: str) -> int | None:
         try:
-            return self.event_writer.record_video(video_path)
+            return self.event_writer.record_photo(photo_path)
         except Exception:
-            LOGGER.exception("Videoereignis konnte nicht gespeichert werden")
+            LOGGER.exception("Frame konnte nicht gespeichert werden")
             return None
 
     def set_calibration(self, enabled: bool | None = None) -> bool:
@@ -107,8 +105,6 @@ class StreamView:
             LOGGER.info("Objekterkennung und Tracking aktiviert")
         else:
             LOGGER.info("Objekterkennung und Tracking deaktiviert")
-            with self._tracker_lock:
-                self.car_tracker.stop_recording()
         with self._tracking_condition:
             self._tracking_condition.notify()
         return self.tracker_enabled
@@ -126,8 +122,6 @@ class StreamView:
         self._stop_event.set()
         with self._tracking_condition:
             self._tracking_condition.notify()
-        with self._tracker_lock:
-            self.car_tracker.stop_recording()
         if self._capture is not None:
             self._capture.release()
 

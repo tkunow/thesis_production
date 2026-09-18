@@ -72,32 +72,41 @@ class EventWriter:
 
     def save_triggerline(self, config: dict[str, int]) -> dict[str, int]:
         def operation(connection):
-            connection.execute(
-                """UPDATE settings
-                    SET line_start_x=?,
-                        line_start_y=?,
-                        line_end_x=?,
-                        line_end_y=?,
-                    WHERE id=1
-                """,
-                (config["line_start_x"], config["line_start_y"], config["line_end_x"], config["line_end_y"])
-            )
-            return config
+            try:
+                connection.execute(
+                    """ UPDATE trigger
+                        SET 
+                            line_start_x=?, 
+                            line_start_y=?, 
+                            line_end_x=?, 
+                            line_end_y=?
+                        WHERE id == (SELECT trigger_line FROM settings)
+                    """,
+                    (config["line_start_x"], config["line_start_y"], config["line_end_x"], config["line_end_y"])
+                )
+                LOGGER.info("Neue Triggerlinie bei Start (%s, %s) Ende (%s, %s)", config["line_start_x"], config["line_start_y"], config["line_end_x"], config["line_end_y"])
+                return config
+            except:
+                LOGGER.exception("TriggerLinie konnte nicht gespeichert werden")
         return self._execute(operation)
 
     def save_roi(self, config: dict[str, int]) -> dict[str, int]:
         def operation(connection):
-            connection.execute(
-                """UPDATE settings
-                    SET roi_left_up_x=?,
-                        roi_left_up_y=?,
-                        roi_right_down_x=?,
-                        roi_right_down_y=?,
-                    WHERE id=1
-                """,
-                (config["roi_left_up_x"], config["roi_left_up_y"], config["roi_left_down_x"], config["roi_left_down_y"])
-            )
-            return config
+            try:
+                connection.execute(
+                    """UPDATE settings
+                        SET roi_left_up_x=?,
+                            roi_left_up_y=?,
+                            roi_right_down_x=?,
+                            roi_right_down_y=?
+                        WHERE id=1
+                    """,
+                    (config["roi_left_up_x"], config["roi_left_up_y"], config["roi_left_down_x"], config["roi_left_down_y"])
+                )
+                LOGGER.info("Neue Region of Interest bei Start (%s, %s) Ende (%s, %s)", config["roi_left_up_x"], config["roi_left_up_y"], config["roi_left_down_x"], config["roi_left_down_y"])
+                return config
+            except:
+                LOGGER.exception("Region of Interest konnten nicht gespeichert werden")
         return self._execute(operation)
 
     def set_model(self, model: int) -> int:
@@ -170,7 +179,7 @@ class EventWriter:
 
     def record_photo(self, photo_path: str) -> int:
         return self._execute(lambda connection: int(connection.execute(
-            "INSERT INTO photo(photo) VALUES (?)",
+            "INSERT INTO photo(path) VALUES (?)",
             (photo_path),
         ).lastrowid))
 

@@ -10,7 +10,8 @@ export default function App() {
   const [online, setOnline] = useState(false);
   const [calibrationEnabled, setCalibrationEnabled] = useState(false);
   const [trackingEnabled, setTrackingEnabled] = useState(false);
-  const [triggerEnabled, setTriggerEnabled] = useState(false);
+  const [counterEnabled, setCounterEnabled] = useState(false);
+  const [recordingEnabled, setRecordingEnabled] = useState(false);
   const [drawTriggerEnabled, setDrawTriggerEnabled] = useState(false);
   const [line, setLine] = useState(null);
 
@@ -35,19 +36,31 @@ export default function App() {
       console.error('Tracking konnte nicht umgeschaltet werden:', error);
     }
   };
-  const activateTrigger = async () => {
+  const activateCounter = async () => {
     try {
       const response = await fetch('/api/counter', { method: 'POST' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const result = await response.json();
-      setTriggerEnabled(result.counter_enabled);
+      setCounterEnabled(result.counter_enabled);
     } catch (error) {
-      console.error('Trigger konnte nicht umgeschaltet werden:', error);
+      console.error('Counter konnte nicht umgeschaltet werden:', error);
     }
   };
-  const activateTriggerLine = async () => {
+  const activateRecording = async () => {
+    try {
+      const response = await fetch('/api/recording', { method: 'POST' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const result = await response.json();
+      setRecordingEnabled(result.recording_enabled);
+    } catch (error) {
+      console.error('Recording konnte nicht umgeschaltet werden:', error);
+    }
+  };
+  const setTriggerLine = async () => {
     if (drawTriggerEnabled) {
       setDrawTriggerEnabled(false);
+
+      console.log(`Saving trigger line: ${JSON.stringify(line)}`);
 
       const response = await fetch('/api/settings/triggerline', {
         method: 'POST',
@@ -74,6 +87,8 @@ export default function App() {
         setOnline(status.ready);
         setCalibrationEnabled(status.calibration_enabled);
         setTrackingEnabled(status.tracking_enabled);
+        setCounterEnabled(status.counter_enabled);
+        setRecordingEnabled(status.recording_enabled);
       } catch {
         setOnline(false);
       }
@@ -85,6 +100,7 @@ export default function App() {
         const response = await fetch('/api/settings/triggerline', { method: 'GET' });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const result = await response.json();
+        console.log(`Loaded trigger line: ${JSON.stringify(result)}`);
         setLine(result);
       } catch (error) {
         console.error('Trigger Linie konnte nicht geladen werden:', error);
@@ -125,10 +141,13 @@ export default function App() {
               <Button onClick={activateTracking} disabled={!online}>
                 Tracking {trackingEnabled ? 'ausschalten' : 'einschalten'}
               </Button>
-              <Button onClick={activateTrigger} disabled={!online || !trackingEnabled}>
-                Trigger {triggerEnabled ? 'ausschalten' : 'einschalten'}
+              <Button onClick={activateCounter} disabled={!online || !trackingEnabled}>
+                Counter {counterEnabled ? 'ausschalten' : 'einschalten'}
               </Button>
-              <Button onClick={activateTriggerLine} disabled={!online}>
+              <Button onClick={activateRecording} disabled={!online || !counterEnabled}>
+                Recording {recordingEnabled ? 'ausschalten' : 'einschalten'}
+              </Button>
+              <Button onClick={setTriggerLine} disabled={!online}>
                 Trigger Linie {drawTriggerEnabled ? 'speichern' : 'bearbeiten'}
               </Button>
             </div>

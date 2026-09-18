@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react';
 
 const ENDPOINT_RADIUS = 10;
+const LINE_WIDTH = 4
 
 function drawLine(context, config) {
   context.beginPath();
   context.moveTo(config.line_start_x, config.line_start_y);
   context.lineTo(config.line_end_x, config.line_end_y);
-  context.lineWidth = config.line_width;
+  context.lineWidth = LINE_WIDTH;
   context.strokeStyle = 'green';
   context.stroke();
 }

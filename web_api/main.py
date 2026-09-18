@@ -112,7 +112,8 @@ async def lifespan(_: FastAPI):
         asyncio.run_coroutine_threadsafe(frames.update(frame), loop)
 
     stream_view = StreamView(
-        source_url=os.environ["SOURCE_URL"],
+        # TODOD: use DB entry as default
+        source_url="rtsp://rstpUser:1B9p27HXwgAH1H@192.168.1.64:554/Streaming/channels/102",
         on_frame=publish_frame,
         calibration_file=Path(__file__).parent / "matrix" / "camera_calibration.npz",
         jpeg_quality=int(os.getenv("JPEG_QUALITY", "80")),
@@ -136,10 +137,13 @@ app = FastAPI(title="Tracker Stream API", lifespan=lifespan)
 
 @app.get("/api/status")
 async def status() -> dict:
+    age = time.time() - frames.updated_at if frames.updated_at else None
     return {
+        "ready": age is not None and age < 5,
         "calibration_enabled": stream_view.calibration_enabled if stream_view else False,
         "tracking_enabled": stream_view.tracker_enabled if stream_view else False,
-        "trigger_enabled": stream_view.counter_enabled if stream_view else False,
+        "counter_enabled": stream_view.vehicle_counter.counter_enabled if stream_view else False,
+        "recording_enabled": stream_view.vehicle_counter.recording_enabled if stream_view else False,
     }
 
 # TODO: check Database, check video stream
@@ -168,6 +172,8 @@ async def get_triggerline() -> dict[str, int]:
 async def post_triggerline(config: LineConfig) -> dict[str, int]:
     if stream_view is None:
         raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
+
+    LOGGER.info("Line config: %s", config.model_dump())
     return await asyncio.to_thread(
         stream_view.event_writer.save_triggerline,
         config.model_dump(),
@@ -251,10 +257,18 @@ async def tracking() -> dict:
 
 @app.post("/api/counter")
 async def counter() -> dict:
-    enabled = stream_view.set_counter() if stream_view is not None else False
+    enabled = stream_view.vehicle_counter.set_counter_state() if stream_view is not None else False
     return {
         "status": "ok",
         "counter_enabled": enabled,
+    }
+
+@app.post("/api/recording")
+async def recording() -> dict:
+    enabled = stream_view.vehicle_counter.set_recording_state() if stream_view is not None else False
+    return {
+        "status": "ok",
+        "recording_enabled": enabled,
     }
 
 @app.websocket("/ws/log")

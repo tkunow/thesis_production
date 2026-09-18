@@ -4,18 +4,16 @@ services:
       context: .
       dockerfile: web_api/Dockerfile
     environment:
-      SOURCE_URL: ${SOURCE_URL:-${RTSP_URL:?SOURCE_URL oder RTSP_URL muss in .env gesetzt sein}}
       JPEG_QUALITY: ${JPEG_QUALITY:-80}
       OUTPUT_FPS: ${OUTPUT_FPS:-15}
       TRACKING_FPS: ${TRACKING_FPS:-3}
-      TRACKER_CONFIG: ${TRACKER_CONFIG:-bytetrack.yaml}
       MIN_TRACK_OBSERVATIONS: ${MIN_TRACK_OBSERVATIONS:-1}
       RECONNECT_DELAY: ${RECONNECT_DELAY:-3}
       DATABASE_PATH: /app/data/tracker.db
-      RECORDING_DIR: /app/tracked
     volumes:
       - ./storage:/app/data
-      - ./recordings:/app/tracked
+      - ./recordings:/app/photo
+      - ./log:/app/log
     ports:
       - "8000:8000"
     healthcheck:

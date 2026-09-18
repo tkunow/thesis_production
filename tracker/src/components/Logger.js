@@ -21,7 +21,7 @@ export default function Logger() {
 
     const connect = () => {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      socket = new WebSocket(`${protocol}//${window.location.host}/ws/log`);
 
       socket.onopen = () => setConnected(true);
       socket.onmessage = (event) => {

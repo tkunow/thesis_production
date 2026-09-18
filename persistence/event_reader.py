@@ -49,8 +49,9 @@ class EventReader:
         with self._connect() as connection:
             row = connection.execute(
                 """ Select line_start_x, line_start_y, line_end_x, line_end_y
-                FROM settings
-                WHERE settings.id == 1
+                    FROM settings
+                    INNER JOIN trigger on settings.trigger_line = trigger.id
+                    WHERE settings.id == 1
                 """
             ).fetchone()
             return dict(row)
@@ -60,6 +61,7 @@ class EventReader:
             row = connection.execute(
                 """ SELECT roi_left_up_x, roi_left_up_y, roi_right_down_x, roi_right_down_y
                     FROM settings
+                    INNER JOIN roi on settings.roi = roi.id
                     WHERE settings.id == 1
                 """
             ).fetchone()
@@ -68,9 +70,9 @@ class EventReader:
     def get_current_model(self) -> dict[str, int]:
         with self._connect() as connection:
             row = connection.execute(
-                """SELECT model.name AS model_name
+                """SELECT model.name AS model_name, model.path as model_path
                     FROM settings 
-                    INNER JOIN model ON settings.model == model.id 
+                    INNER JOIN model ON settings.current_model == model.id 
                     WHERE settings.id == 1
                 """
             ).fetchone()
@@ -89,9 +91,9 @@ class EventReader:
     def get_current_tracker(self) -> dict[str, int]:
         with self._connect() as connection:
             row = connection.execute(
-                """SELECT tracker.name AS tracker_name 
+                """SELECT tracker.name AS tracker_name, tracker.path AS tracker_path
                     FROM settings 
-                    INNER JOIN tracker ON settings.tracker == tracker.id
+                    INNER JOIN tracker ON settings.current_tracker == tracker.id
                     WHERE settings.id == 1
                 """
             ).fetchone()
@@ -107,10 +109,20 @@ class EventReader:
             ).fetchall()
             return [dict(row) for row in rows]
 
-    def get_recording_setting(self) -> dict[str, int]:
+    def get_recording_setting(self) -> dict[str, str]:
         with self._connect() as connection:
             row = connection.execute(
-                """SELECT recording
+                """SELECT photo_path
+                    FROM settings
+                    WHERE id == 1
+                """
+            ).fetchone()
+            return dict(row)
+
+    def get_source_setting(self) -> dict[str, str]:
+        with self._connect() as connection:
+            row = connection.execute(
+                """SELECT source
                     FROM settings
                     WHERE id == 1
                 """

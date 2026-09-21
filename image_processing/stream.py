@@ -63,8 +63,8 @@ class StreamView:
         trigger = self._event_reader.get_trigger()
 
         self.vehicle_counter = VehicleCounter(
-            model=resolve_asset_path(self._event_reader.get_current_model()["model_path"]),
-            tracker=resolve_asset_path(self._event_reader.get_current_tracker()["tracker_path"]),
+            model=resolve_asset_path(self._event_reader.get_current_model()["path"]),
+            tracker=resolve_asset_path(self._event_reader.get_current_tracker()["path"]),
             show=False,
             imgsz=IMGSZ,
             verbose=False,

@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS vehicle_events (
     session_id TEXT NOT NULL,
     track_id INTEGER NOT NULL,
     vehicle_class TEXT NOT NULL,
-    confidence REAL,
+    confidence REAL NOT NULL,
     UNIQUE (session_id, track_id)
 );
 CREATE TABLE IF NOT EXISTS photo_vehicle_events (
@@ -69,7 +69,7 @@ FROM vehicle_events;
 INSERT OR REPLACE INTO model (id, name, path) 
 VALUES 
     (1, "yolo26n_ncnn", "models/yolo26n_ncnn_model"), 
-    (2, "visdrone_ncnn", "models/visdrone_ncnn_model");
+    (2, "visdrone_ncnn", "models/visdrone_ncnn_model"),
     (3, "visdrone_openvino", "models/visdrone_openvino_model");
 INSERT OR REPLACE INTO tracker (id, name, path) 
 VALUES 
@@ -85,6 +85,8 @@ INSERT OR IGNORE INTO settings (id) VALUES (1);
 """
 
 REQUIRED_TABLES = {"photo", "vehicle_events", "photo_vehicle_events", "settings", "model", "tracker", "trigger", "roi"}
+TABLES = ("photo_vehicle_events", "settings", "photo", "vehicle_events", "model", "tracker", "trigger", "roi")
+
 
 
 def configure_connection(connection: sqlite3.Connection) -> None:

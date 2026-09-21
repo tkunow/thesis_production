@@ -49,8 +49,8 @@ class VehicleCounter(BaseSolution):
         self.trigger_threshold = 10
         dx = trigger_line.point2.x - trigger_line.point1.x
         dy = trigger_line.point2.y - trigger_line.point1.y
-        if dx == 0 and dy == 0:
-            raise ValueError("Trigger line endpoints must be different")
+        #if dx == 0 and dy == 0:
+        #    raise ValueError("Trigger line endpoints must be different")
 
     def set_counter_state(self, enabled: bool | None = None) -> bool:
         new_state = not self.counter_enabled if enabled is None else enabled

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from .schema import initialize_schema
+from .schema import initialize_schema, TABLES
 
 
 LOGGER = logging.getLogger("database-writer")
@@ -70,10 +70,20 @@ class EventWriter:
         self._commands.put((operation, future))
         return future.result(timeout=10)
 
+    # TODO: Löschen und Anlegen in einer Transaktion (atomarer Reset)
+    def reset(self) -> None:
+        def operation(connection):
+            for table in TABLES:
+                LOGGER.info("Drop Table %s from DB", table)
+                connection.execute(f"DROP TABLE IF EXISTS {table}")
+            LOGGER.info("Baue Datenbank neu")
+            initialize_schema(connection)
+        return self._execute(operation)
+
     def save_triggerline(self, config: dict[str, int]) -> dict[str, int]:
         def operation(connection):
             try:
-                connection.execute(
+                row = connection.execute(
                     """ UPDATE trigger
                         SET 
                             line_start_x=?, 
@@ -81,11 +91,12 @@ class EventWriter:
                             line_end_x=?, 
                             line_end_y=?
                         WHERE id == (SELECT trigger_line FROM settings)
+                        RETURNING *
                     """,
                     (config["line_start_x"], config["line_start_y"], config["line_end_x"], config["line_end_y"])
-                )
-                LOGGER.info("Neue Triggerlinie bei Start (%s, %s) Ende (%s, %s)", config["line_start_x"], config["line_start_y"], config["line_end_x"], config["line_end_y"])
-                return config
+                ).fetchone()
+                LOGGER.info("Neue Triggerlinie bei Start (%s, %s) Ende (%s, %s)", row["line_start_x"], row["line_start_y"], row["line_end_x"], row["line_end_y"])
+                return dict(row)
             except:
                 LOGGER.exception("TriggerLinie konnte nicht gespeichert werden")
         return self._execute(operation)
@@ -93,44 +104,61 @@ class EventWriter:
     def save_roi(self, config: dict[str, int]) -> dict[str, int]:
         def operation(connection):
             try:
-                connection.execute(
-                    """UPDATE settings
+                row = connection.execute(
+                    """UPDATE roi
                         SET roi_left_up_x=?,
                             roi_left_up_y=?,
                             roi_right_down_x=?,
                             roi_right_down_y=?
-                        WHERE id=1
+                        WHERE id == (SELECT roi FROM settings)
+                        RETURNING *
                     """,
-                    (config["roi_left_up_x"], config["roi_left_up_y"], config["roi_left_down_x"], config["roi_left_down_y"])
-                )
-                LOGGER.info("Neue Region of Interest bei Start (%s, %s) Ende (%s, %s)", config["roi_left_up_x"], config["roi_left_up_y"], config["roi_left_down_x"], config["roi_left_down_y"])
-                return config
+                    (config["roi_left_up_x"], config["roi_left_up_y"], config["roi_right_down_x"], config["roi_right_down_y"])
+                ).fetchone()
+                LOGGER.info("Neue Region of Interest bei Start (%s, %s) Ende (%s, %s)", config["roi_left_up_x"], config["roi_left_up_y"], config["roi_right_down_x"], config["roi_right_down_y"])
+                return dict(row)
             except:
                 LOGGER.exception("Region of Interest konnten nicht gespeichert werden")
         return self._execute(operation)
 
-    def set_model(self, model: int) -> int:
+    def set_model(self, model_id: int) -> dict[str, Any]:
         def operation(connection):
+            row = connection.execute(
+                "SELECT id, name, path FROM model WHERE id = ?",
+                (model_id,),
+            ).fetchone()
+
+            if row is None:
+                raise ValueError(f"Modell {model_id} existiert nicht")
+
             connection.execute(
-                """UPDATE settings
+                """ UPDATE settings
                     SET current_model=?
                     WHERE id=1
                 """,
-                (model)
+                (model_id,)
             )
-            return model
+            return dict(row)
         return self._execute(operation)
 
-    def set_tracker(self, tracker: int) -> int:
+    def set_tracker(self, tracker_id: int) -> int:
         def operation(connection):
+            row = connection.execute(
+                "SELECT id, name, path FROM tracker WHERE id = ?",
+                (tracker_id,),
+            ).fetchone()
+
+            if row is None:
+                raise ValueError(f"Tracker {tracker_id} existiert nicht")
+
             connection.execute(
-                """UPDATE settings
+                """ UPDATE settings
                     SET current_tracker=?
                     WHERE id=1
                 """,
-                (tracker)
+                (tracker_id,)
             )
-            return tracker
+            return dict(row)
         return self._execute(operation)
 
     def set_loglevel(self, loglevel: int) -> int:

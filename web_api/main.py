@@ -7,8 +7,10 @@ from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
+import json
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -23,6 +25,51 @@ class LineConfig(BaseModel):
     line_start_y: int
     line_end_x: int
     line_end_y: int
+
+class RoiConfig(BaseModel):
+    roi_left_up_x: int
+    roi_left_up_y: int
+    roi_right_down_x: int
+    roi_right_down_y: int
+
+class VehicleEvent(BaseModel):
+      id: int
+      detected_at: str
+      session_id: str
+      track_id: int
+      vehicle_class: str
+      confidence: float
+
+class VehicleCount(BaseModel):
+    total: int
+    today: int
+    week: int
+
+class DetectionModel(BaseModel):
+    id: int
+    name: str
+    path: str
+
+class TrackingModel(BaseModel):
+    id: int
+    name: str
+    path: str
+
+class TriggerLine(LineConfig):
+    id: int
+
+class Roi(RoiConfig):
+    id: int
+
+class Settings(BaseModel):
+    source: str
+    backup_path: str
+    photo_path: str
+    loglevel: int
+    current_model: DetectionModel
+    current_tracker: TrackingModel
+    trigger: TriggerLine
+    roi: Roi
 
 class WebSocketLogHandler(logging.Handler):
     """Forwards log records to bounded asyncio queues without blocking worker threads."""
@@ -111,8 +158,8 @@ async def lifespan(_: FastAPI):
     def publish_frame(frame: bytes) -> None:
         asyncio.run_coroutine_threadsafe(frames.update(frame), loop)
 
+    # TODOD: use DB entry as default
     stream_view = StreamView(
-        # TODOD: use DB entry as default
         source_url="rtsp://rstpUser:1B9p27HXwgAH1H@192.168.1.64:554/Streaming/channels/102",
         on_frame=publish_frame,
         calibration_file=Path(__file__).parent / "matrix" / "camera_calibration.npz",
@@ -151,25 +198,33 @@ async def status() -> dict:
 async def health() -> dict:
     return {"status": "ok"}
 
-@app.get("/api/vehicles/count")
-async def vehicle_count() -> dict[str, int]:
+@app.get("/api/vehicles", response_model=list[VehicleEvent])
+async def get_vehicles(pageSize=25, StartIndex=0) -> list[VehicleEvent]:
+    return await asyncio.to_thread(event_reader.get_vehicles, pageSize, StartIndex)
+
+@app.get("/api/vehicles/count", response_model=VehicleCount)
+async def get_vehicle_count() -> VehicleCount:
     return await asyncio.to_thread(event_reader.get_vehicle_count)
 
 # TODO: Send the current vehicle in the frame
-@app.get("/api/vehicles/current")
-async def vehicle_current() -> dict:
-    return {}
+@app.get("/api/vehicles/current", response_model=list[VehicleEvent])
+async def get_current_vehicle() -> list[VehicleEvent]:
+    return []
 
-@app.get("/api/vehicles/events")
-async def vehicle_events(limit: int = 50) -> list[dict]:
-    return await asyncio.to_thread(event_reader.get_recent_vehicle_events, limit)
+@app.get("/api/vehicles/{vehicle_id}", response_model=VehicleEvent)
+async def get_specific_vehicles(vehicle_id: int) -> VehicleEvent:
+    return await asyncio.to_thread(event_reader.get_specific_vehicles, vehicle_id)
 
-@app.get("/api/settings/triggerline")
-async def get_triggerline() -> dict[str, int]:
+@app.get("/api/settings", response_model=Settings)
+async def get_settings() -> Settings:
+    return await asyncio.to_thread(event_reader.get_settings)
+
+@app.get("/api/settings/triggerline", response_model=TriggerLine)
+async def get_triggerline() -> TriggerLine:
     return await asyncio.to_thread(event_reader.get_trigger)
 
-@app.post("/api/settings/triggerline")
-async def post_triggerline(config: LineConfig) -> dict[str, int]:
+@app.put("/api/settings/triggerline", response_model=TriggerLine)
+async def update_triggerline(config: LineConfig) -> TriggerLine:
     if stream_view is None:
         raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
 
@@ -179,45 +234,71 @@ async def post_triggerline(config: LineConfig) -> dict[str, int]:
         config.model_dump(),
     )
 
-@app.get("/api/settings/roi")
-async def get_roi() -> list:
+@app.get("/api/settings/roi", response_model=Roi)
+async def get_roi() -> Roi:
     return await asyncio.to_thread(event_reader.get_roi)
 
-# TODO: save roi in DB
-@app.post("/api/settings/roi")
-async def post_roi() -> list:
-    return []
+@app.put("/api/settings/roi", response_model=Roi)
+async def update_roi(config: RoiConfig) -> Roi:
+    if stream_view is None:
+        raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
 
-@app.get("/api/settings/model")
-async def get_model() -> dict[str, int]:
+    LOGGER.info("Roi config: %s", config.model_dump())
+    return await asyncio.to_thread(
+        stream_view.event_writer.save_roi,
+        config.model_dump(),
+    )
+
+@app.get("/api/settings/model", response_model=list[DetectionModel])
+async def get_models() -> list[DetectionModel]:
+    return await asyncio.to_thread(event_reader.get_models)
+
+@app.get("/api/settings/model/current", response_model=DetectionModel)
+async def get_current_model() -> DetectionModel:
     return await asyncio.to_thread(event_reader.get_current_model)
 
-@app.get("/api/settings/all_model")
-async def get_all_model() -> list[dict[str, int]]:
-    return await asyncio.to_thread(event_reader.get_all_model)
+@app.get("/api/settings/model/{model_id}", response_model=DetectionModel)
+async def get_specefic_model(model_id: int) -> DetectionModel:
+    return await asyncio.to_thread(event_reader.get_specific_model, model_id)
 
-# TODO: Set model for detection
-@app.post("/api/settings/model")
-async def post_models() -> dict:
-    return {}
+@app.post("/api/settings/model/current/{model_id}", response_model=DetectionModel)
+async def change_models(model_id: int) -> DetectionModel:
+    if stream_view is None:
+        raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
 
-@app.get("/api/settings/tracker")
-async def get_tracker() -> list:
+    LOGGER.info("Set current model: %s", model_id)
+    return await asyncio.to_thread(stream_view.event_writer.set_model, model_id)
+
+@app.get("/api/settings/tracker", response_model=list[TrackingModel])
+async def get_tracker() -> list[TrackingModel]:
+    return await asyncio.to_thread(event_reader.get_trackers)
+
+@app.get("/api/settings/tracker/current", response_model=TrackingModel)
+async def get_current_tracker() -> TrackingModel:
     return await asyncio.to_thread(event_reader.get_current_tracker)
 
-@app.get("/api/settings/all_tracker")
-async def get_all_tracker() -> list:
-    return await asyncio.to_thread(event_reader.get_all_tracker)
+@app.get("/api/settings/tracker/{tracker_id}", response_model=TrackingModel)
+async def get_specefic_tracker(tracker_id: int) -> TrackingModel:
+    return await asyncio.to_thread(event_reader.get_specific_tracker, tracker_id)
 
-# TODO: Set tracker for tracking
-@app.post("/api/settings/tracker")
-async def post_tracker() -> dict:
-    return {}
+@app.post("/api/settings/tracker/current/{tracker_id}", response_model=TrackingModel)
+async def change_tracker(tracking_id: int) -> TrackingModel:
+    if stream_view is None:
+        raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
 
-# TODO: Reset System (config, DB, Videofiles)
-@app.get("/api/settings/reset")
-async def reset() -> dict:
-    return {}
+    LOGGER.info("Set current model: %s", tracking_id)
+    return await asyncio.to_thread(stream_view.event_writer.set_tracker, tracking_id)
+
+@app.post("/api/settings/reset", status_code=204, response_class=Response)
+async def reset() -> Response:
+      if stream_view is None:
+          raise HTTPException(
+              status_code=503,
+              detail="Bildverarbeitung ist nicht bereit",
+          )
+
+      await asyncio.to_thread(stream_view.event_writer.reset)
+      return Response(status_code=204)
 
 # TODO: Make Backup
 @app.post("/api/settings/backup")

@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { use, useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 // import Button from './components/Button.js';
 // import Logger from './components/Logger.js';
 // import Overview from './components/Overview.js';
-// import FrameCanvas from './components/Canvas.js';
+import FrameCanvas from './components/Canvas';
 
 import Sidebar from './components/Sidebar';
 import type { ViewOption } from './components/Sidebar';
@@ -166,16 +166,31 @@ import type { ViewOption } from './components/Sidebar';
 //   );
 // }
 
+
 export default function App() {
   const [view, setView] = useState<ViewOption>("view");
+
   return (
-    <main>
-        <Sidebar 
-            onViewChange={setView}
-        ></Sidebar>
+    <main className="flex">
+        <section className="flex-1">
+          <Sidebar onViewChange={setView} ></Sidebar>
+        </section>
+        <section className="flex-2">
+          {handleViewChange(view)}
+        </section>
     </main>
   )
 }
+
+function handleViewChange(view: ViewOption) {
+    if (view == "view")
+      return <FrameCanvas />
+    else if (view == "configuration")
+      return <p>Configuration</p>
+    else if (view == "safety")
+      return <p>Safety</p>
+}
+
 const rootElement = document.getElementById('root');
 if (!rootElement)
   throw new Error("HTML #root is missing!");

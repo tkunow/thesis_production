@@ -1,4 +1,4 @@
-// import { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 // const ENDPOINT_RADIUS = 10;
 // const LINE_WIDTH = 4
@@ -69,7 +69,71 @@
 //   return null;
 // }
 
-export default function FrameCanvas() {}
+export default function FrameCanvas() {
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+
+        const context = canvas.getContext('2d');
+        if (!context) return;
+
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const socket = new WebSocket(`${protocol}//${window.location.host}/ws/frames`);
+        let active = true;
+        let pendingFrame: Blob | null = null;
+        let drawing = false;
+
+        socket.binaryType = 'blob';
+
+        const drawLatestFrame = async () => {
+            if (drawing || !pendingFrame) return;
+            drawing = true;
+
+            try {
+                while (active && pendingFrame) {
+                    const frame = pendingFrame;
+                    pendingFrame = null;
+                    const bitmap = await createImageBitmap(frame);
+
+                    if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+                        canvas.width = bitmap.width;
+                        canvas.height = bitmap.height;
+                    }
+
+                    context.drawImage(bitmap, 0, 0);
+                    bitmap.close();
+                }
+            } finally {
+                drawing = false;
+            }
+        };
+
+
+        socket.onmessage = (event) => {
+            pendingFrame = event.data;
+            drawLatestFrame().catch((error) => {
+                drawing = false;
+                console.error('Frame konnte nicht gezeichnet werden:', error);
+            });
+        };
+
+        return () => {
+            active = false;
+            pendingFrame = null;
+            socket.close();
+        };
+    }, []);
+
+    return (
+        <canvas
+        ref={canvasRef}
+        className="aspect-video h-auto w-full touch-none object-contain"
+        aria-label="Bearbeiteter Kamera-Livestream"
+        />
+    );
+}
 // export default function FrameCanvas({ lineEnable, lineConfig, onLineChange }) {
 //     const canvasRef = useRef(null);
 //     const lineEnabledRef = useRef(lineEnable);

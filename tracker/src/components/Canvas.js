@@ -33,7 +33,7 @@ function drawEndpointCircle(context, canvas, config, endpoint) {
 function normalizeLineConfig(config) {
   if (!config) return null;
   return {
-    ...config,
+    // ...config,
     line_start_x: config.line_start_x ?? config.line_start_X,
     line_start_y: config.line_start_y ?? config.line_start_Y,
     line_end_x: config.line_end_x ?? config.line_end_X,

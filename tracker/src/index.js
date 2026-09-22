@@ -20,7 +20,7 @@ export default function App() {
       const response = await fetch('/api/calibration', { method: 'POST' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const result = await response.json();
-      setCalibrationEnabled(result.calibration_enabled);
+      setCalibrationEnabled(result.enabled);
     } catch (error) {
       console.error('Kalibrierung konnte nicht umgeschaltet werden:', error);
     }
@@ -31,7 +31,7 @@ export default function App() {
       const response = await fetch('/api/tracking', { method: 'POST' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const result = await response.json();
-      setTrackingEnabled(result.tracking_enabled);
+      setTrackingEnabled(result.enabled);
     } catch (error) {
       console.error('Tracking konnte nicht umgeschaltet werden:', error);
     }
@@ -41,7 +41,7 @@ export default function App() {
       const response = await fetch('/api/counter', { method: 'POST' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const result = await response.json();
-      setCounterEnabled(result.counter_enabled);
+      setCounterEnabled(result.enabled);
     } catch (error) {
       console.error('Counter konnte nicht umgeschaltet werden:', error);
     }
@@ -51,26 +51,29 @@ export default function App() {
       const response = await fetch('/api/recording', { method: 'POST' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const result = await response.json();
-      setRecordingEnabled(result.recording_enabled);
+      setRecordingEnabled(result.enabled);
     } catch (error) {
       console.error('Recording konnte nicht umgeschaltet werden:', error);
     }
   };
   const setTriggerLine = async () => {
     if (drawTriggerEnabled) {
-      setDrawTriggerEnabled(false);
+      if (!line) return;
 
-      console.log(`Saving trigger line: ${JSON.stringify(line)}`);
-
-      const response = await fetch('/api/settings/triggerline', {
-        method: 'POST',
-        body: JSON.stringify(line),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      });
-      if (!response.ok) {
-        console.error('Trigger Linie konnte nicht gespeichert werden:', response.status);
+      try {
+        const { line_start_x, line_start_y, line_end_x, line_end_y } = line;
+        const response = await fetch('/api/settings/triggerline', {
+          method: 'PUT',
+          body: JSON.stringify({ line_start_x, line_start_y, line_end_x, line_end_y }),
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        setLine(await response.json());
+        setDrawTriggerEnabled(false);
+      } catch (error) {
+        console.error('Trigger Linie konnte nicht gespeichert werden:', error);
       }
 
       return;
@@ -83,6 +86,7 @@ export default function App() {
     const updateStatus = async () => {
       try {
         const response = await fetch('/api/status', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const status = await response.json();
         setOnline(status.ready);
         setCalibrationEnabled(status.calibration_enabled);
@@ -100,7 +104,6 @@ export default function App() {
         const response = await fetch('/api/settings/triggerline', { method: 'GET' });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const result = await response.json();
-        console.log(`Loaded trigger line: ${JSON.stringify(result)}`);
         setLine(result);
       } catch (error) {
         console.error('Trigger Linie konnte nicht geladen werden:', error);

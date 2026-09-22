@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS photo_vehicle_events (
 CREATE TABLE IF NOT EXISTS settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     source TEXT NOT NULL DEFAULT 'rtsp://rstpUser:1B9p27HXwgAH1H@192.168.1.64:554/Streaming/channels/102',
-    current_model INTEGER NOT NULL REFERENCES model(id) DEFAULT 3,
+    current_model INTEGER NOT NULL REFERENCES model(id) DEFAULT 2,
     current_tracker INTEGER NOT NULL REFERENCES tracker(id) DEFAULT 2,
     backup_path TEXT NOT NULL DEFAULT backup,
     photo_path TEXT NOT NULL DEFAULT photo,

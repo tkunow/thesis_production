@@ -20,6 +20,20 @@ from persistence import EventReader
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
 LOGGER = logging.getLogger("web-api")
 
+class StatusConfig(BaseModel):
+    status: str
+    msg: str
+
+class ControllerConfig(StatusConfig):
+    enabled: bool
+
+class ControllerStatus(StatusConfig):
+    ready: bool
+    calibration_enabled: bool
+    tracking_enabled: bool
+    counter_enabled: bool
+    recording_enabled: bool
+
 class LineConfig(BaseModel):
     line_start_x: int
     line_start_y: int
@@ -182,16 +196,18 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Tracker Stream API", lifespan=lifespan)
 
-@app.get("/api/status")
-async def status() -> dict:
+@app.get("/api/status", response_model=ControllerStatus)
+async def status() -> ControllerStatus:
     age = time.time() - frames.updated_at if frames.updated_at else None
-    return {
-        "ready": age is not None and age < 5,
-        "calibration_enabled": stream_view.calibration_enabled if stream_view else False,
-        "tracking_enabled": stream_view.tracker_enabled if stream_view else False,
-        "counter_enabled": stream_view.vehicle_counter.counter_enabled if stream_view else False,
-        "recording_enabled": stream_view.vehicle_counter.recording_enabled if stream_view else False,
-    }
+    return ControllerStatus(
+        status="ok",
+        msg="show Controller status",
+        ready=age is not None and age < 5,
+        calibration_enabled=stream_view.calibration_enabled if stream_view else False,
+        tracking_enabled=stream_view.tracker_enabled if stream_view else False,
+        counter_enabled=stream_view.vehicle_counter.counter_enabled if stream_view else False,
+        recording_enabled=stream_view.vehicle_counter.recording_enabled if stream_view else False,
+    )
 
 # TODO: check Database, check video stream
 @app.get("/health")
@@ -199,8 +215,8 @@ async def health() -> dict:
     return {"status": "ok"}
 
 @app.get("/api/vehicles", response_model=list[VehicleEvent])
-async def get_vehicles(pageSize=25, StartIndex=0) -> list[VehicleEvent]:
-    return await asyncio.to_thread(event_reader.get_vehicles, pageSize, StartIndex)
+async def get_vehicles(pageSize=25, startIndex=0) -> list[VehicleEvent]:
+    return await asyncio.to_thread(event_reader.get_vehicles, pageSize, startIndex)
 
 @app.get("/api/vehicles/count", response_model=VehicleCount)
 async def get_vehicle_count() -> VehicleCount:
@@ -301,56 +317,39 @@ async def reset() -> Response:
       return Response(status_code=204)
 
 # TODO: Make Backup
-@app.post("/api/settings/backup")
-async def backup() -> dict:
-    return {}
-
-@app.get("/api/settings/loglevel")
-async def get_loglevel() -> dict[str, int]:
-    return await asyncio.to_thread(event_reader.get_loglevel)
+@app.post("/api/settings/backup", status_code=201, response_model=StatusConfig)
+async def backup() -> StatusConfig:
+    return StatusConfig(status="ok", msg="function not implemented")
 
 # TODO: Set current Loglevel
-@app.post("/api/settings/loglevel")
-async def post_loglevel() -> dict:
-    return {}
+@app.post("/api/settings/loglevel", status_code=202, response_model=StatusConfig)
+async def post_loglevel() -> StatusConfig:
+    return StatusConfig(status="ok", msg="function not implemented")
 
-# TODO: Implement record in backend
-@app.post("/api/settings/record")
-async def post_record() -> dict:
-    return {}
+# TODO: Implement record in backend - Setting for calibration, tracking, counting, recording
+#@app.post("/api/settings/record", status_code=202)
+#async def post_record() -> dict:
+#    return {}
 
-@app.get("/api/settings/record")
-async def get_record() -> dict:
-    return await asyncio.to_thread(event_reader.get_recording_setting)
-
-@app.post("/api/calibration")
-async def calibration() -> dict:
+@app.post("/api/calibration", status_code=202, response_model=ControllerConfig)
+async def calibration() -> ControllerConfig:
     enabled = stream_view.set_calibration() if stream_view is not None else False
-    return {"status": "ok", "calibration_enabled": enabled}
+    return ControllerConfig(status="ok", msg=f"calibration changed to {enabled}",  enabled=enabled)
 
-@app.post("/api/tracking")
-async def tracking() -> dict:
+@app.post("/api/tracking", status_code=202, response_model=ControllerConfig)
+async def tracking() -> ControllerConfig:
     enabled = stream_view.set_tracking() if stream_view is not None else False
-    return {
-        "status": "ok",
-        "tracking_enabled": enabled,
-    }
+    return ControllerConfig(status="ok", msg=f"tracking changed to {enabled}",  enabled=enabled)
 
-@app.post("/api/counter")
-async def counter() -> dict:
+@app.post("/api/counter", status_code=202, response_model=ControllerConfig)
+async def counter() -> ControllerConfig:
     enabled = stream_view.vehicle_counter.set_counter_state() if stream_view is not None else False
-    return {
-        "status": "ok",
-        "counter_enabled": enabled,
-    }
+    return ControllerConfig(status="ok", msg=f"vehicle counting changed to {enabled}",  enabled=enabled)
 
-@app.post("/api/recording")
-async def recording() -> dict:
+@app.post("/api/recording", status_code=202, response_model=ControllerConfig)
+async def recording() -> ControllerConfig:
     enabled = stream_view.vehicle_counter.set_recording_state() if stream_view is not None else False
-    return {
-        "status": "ok",
-        "recording_enabled": enabled,
-    }
+    return ControllerConfig(status="ok", msg=f"recording changed to {enabled}",  enabled=enabled)
 
 @app.websocket("/ws/log")
 async def websocket_endpoint(websocket: WebSocket):

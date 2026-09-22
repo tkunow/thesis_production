@@ -36,7 +36,6 @@ class StreamView:
                  calibration_file: Path,
                  jpeg_quality: int = 80,
                  output_fps: float = 15,
-                 tracking_fps: float = 3,
                  reconnect_delay: float = 3,
                  database_path: str | Path = "data/tracker.db",
                  ) -> None:
@@ -44,7 +43,6 @@ class StreamView:
         self.on_frame = on_frame
         self.jpeg_quality = jpeg_quality
         self.frame_interval = 1 / output_fps if output_fps > 0 else 0
-        self.tracking_interval = 1 / max(2, min(5, tracking_fps))
         self.reconnect_delay = reconnect_delay
         self.session_id = str(uuid4())
         self.event_writer = EventWriter(database_path)
@@ -147,8 +145,13 @@ class StreamView:
 
     def run_tracking(self) -> None:
         """Processes only the newest frame, so slow inference never builds a backlog."""
+        fps_started_at = None
+        processed_frames = 0
         while not self._stop_event.is_set():
             with self._tracking_condition:
+                if not self.tracker_enabled:
+                    fps_started_at = None
+                    processed_frames = 0
                 self._tracking_condition.wait_for(
                     lambda: self._stop_event.is_set()
                     or (self.tracker_enabled and self._tracking_frame is not None)
@@ -158,7 +161,8 @@ class StreamView:
                 frame = self._tracking_frame
                 self._tracking_frame = None
 
-            started_at = time.monotonic()
+            if fps_started_at is None:
+                fps_started_at = time.monotonic()
             try:
                 with self._tracker_lock:
                     results = self.vehicle_counter(frame)
@@ -170,12 +174,16 @@ class StreamView:
                     )
                     if success:
                         self.on_frame(encoded.tobytes())
+                processed_frames += 1
             except Exception:
                 LOGGER.exception("Tracking eines Frames fehlgeschlagen")
 
-            remaining = self.tracking_interval - (time.monotonic() - started_at)
-            if remaining > 0:
-                self._stop_event.wait(remaining)
+            now = time.monotonic()
+            elapsed = now - fps_started_at
+            if elapsed >= 1:
+                LOGGER.info("Tracking-FPS: %.2f", processed_frames / elapsed)
+                fps_started_at = now
+                processed_frames = 0
 
     def run(self) -> None:
         self.event_writer.start()
@@ -190,11 +198,12 @@ class StreamView:
                     LOGGER.error("Videoquelle konnte nicht geoeffnet werden: %s", self.source_url)
 
                 LOGGER.info("Videoquelle verbunden")
+                last_preview_at = float("-inf")
                 while self._capture.isOpened() and not self._stop_event.is_set():
-                    started_at = time.monotonic()
                     success, frame = self._capture.read()
                     if not success:
                         LOGGER.error("Videoquelle liefert keine Frames mehr")
+                        break
 
                     if self.calibration_enabled:
                         frame = self.calibrate(frame)
@@ -203,16 +212,14 @@ class StreamView:
                         with self._tracking_condition:
                             self._tracking_frame = frame
                             self._tracking_condition.notify()
-                    else:
+                    elif time.monotonic() - last_preview_at >= self.frame_interval:
+                        last_preview_at = time.monotonic()
                         success, encoded = cv2.imencode(
                             ".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality]
                         )
                         if success:
                             self.on_frame(encoded.tobytes())
 
-                    remaining = self.frame_interval - (time.monotonic() - started_at)
-                    if remaining > 0:
-                        self._stop_event.wait(remaining)
             except RuntimeError as error:
                 LOGGER.warning("Stream unterbrochen: %s", error)
                 self._stop_event.wait(self.reconnect_delay)

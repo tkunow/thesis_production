@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from stream import StreamView
 from persistence import EventReader
+from custom_types import Line, Point
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
 LOGGER = logging.getLogger("web-api")
@@ -179,7 +180,6 @@ async def lifespan(_: FastAPI):
         calibration_file=Path(__file__).parent / "matrix" / "camera_calibration.npz",
         jpeg_quality=int(os.getenv("JPEG_QUALITY", "80")),
         output_fps=float(os.getenv("OUTPUT_FPS", "15")),
-        tracking_fps=float(os.getenv("TRACKING_FPS", "3")),
         reconnect_delay=float(os.getenv("RECONNECT_DELAY", "3")),
         database_path=database_path,
     )
@@ -244,10 +244,20 @@ async def update_triggerline(config: LineConfig) -> TriggerLine:
     if stream_view is None:
         raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
 
-    LOGGER.info("Line config: %s", config.model_dump())
+    trigger = config.model_dump()
+
+    LOGGER.info("Line config: %s", trigger)
+
+    stream_view.vehicle_counter.set_trigger_line(
+        Line(
+            Point(trigger["line_start_x"], trigger["line_start_y"]),
+            Point(trigger["line_end_x"], trigger["line_end_y"])
+        )
+    )
+
     return await asyncio.to_thread(
         stream_view.event_writer.save_triggerline,
-        config.model_dump(),
+        trigger,
     )
 
 @app.get("/api/settings/roi", response_model=Roi)
@@ -387,13 +397,3 @@ if frontend.exists():
         if path and requested.is_relative_to(frontend.resolve()) and requested.is_file():
             return FileResponse(requested)
         return FileResponse(frontend / "index.html")
-
-#@app.get("/api/status")
-#async def status() -> dict:
-#    age = time.time() - frames.updated_at if frames.updated_at else None
-#    return {
-#        "ready": age is not None and age < 5,
-#        "frame_age_seconds": age,
-#        "calibration_enabled": stream_view.calibration_enabled if stream_view else False,
-#        "tracking_enabled": stream_view.tracker_enabled if stream_view else False,
-#    }

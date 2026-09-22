@@ -1,6 +1,8 @@
 from math import hypot
-from typing import Any
+from typing import Any, Callable
 import logging
+from datetime import datetime
+from pathlib import Path
 
 import cv2
 from ultralytics.solutions.solutions import SolutionResults, BaseSolution
@@ -19,20 +21,60 @@ class VehicleCounter(BaseSolution):
 
     Attributes:
     trigger_line (Line): trigger to count up.
+    counter_enable (bool): enable the vehicle counter.
+    recording_enable (bool): enable recording of vehicle after passing the trigger.
     
     Methodes:
     process: Process the video frames and check if object cross the triggerline.
     """
-    def __init__(self, trigger_line: Line, **kwargs) -> None:
+    def __init__(self, trigger_line: Line,
+                 recording_dir: str | Path,
+                 counter_enable: bool = True,
+                 recording_enable: bool = True,
+                 on_vehicle_save: Callable[[int, str, float], int | None] | None = None,
+                 on_vehicle_link: Callable[[int, int], int | None] | None = None,
+                 on_vehicle_record: Callable[[str], int | None] | None = None,
+                 **kwargs: Any
+                 ) -> None:
         super().__init__(**kwargs)
         self.trigger_line = trigger_line
-        #self.obj_tracker: dict[int, dict[str: float, str: bool]] = {}
+        self.recording_dir = recording_dir
+        self.counter_enabled = counter_enable
+        self.recording_enabled = recording_enable
+        self.on_vehicle_link = on_vehicle_link
+        self.on_vehicle_save = on_vehicle_save
+        self.on_vehicle_record = on_vehicle_record
+
         self.obj_tracker: dict[int, Any] = {}
         self.trigger_threshold = 10
         dx = trigger_line.point2.x - trigger_line.point1.x
         dy = trigger_line.point2.y - trigger_line.point1.y
-        if dx == 0 and dy == 0:
-            raise ValueError("Trigger line endpoints must be different")
+        #if dx == 0 and dy == 0:
+        #    raise ValueError("Trigger line endpoints must be different")
+
+    def set_counter_state(self, enabled: bool | None = None) -> bool:
+        new_state = not self.counter_enabled if enabled is None else enabled
+        self.counter_enabled = new_state
+        if self.counter_enabled:
+            LOGGER.info("Fahrzeugzählung aktiviert")
+        else:
+            LOGGER.info("Fahrzeugzählung deaktiviert")
+        return self.counter_enabled
+
+    def set_recording_state(self, enabled: bool | None = None) -> bool:
+        new_state = not self.recording_enabled if enabled is None else enabled
+        self.recording_enable = new_state
+        if self.recording_enabled:
+            LOGGER.info("Fahrzeugaufnahme aktiviert")
+        else:
+            LOGGER.info("Fahrzeugaufnahme deaktiviert")
+        return self.recording_enabled
+
+    def forget_tracks(self, track_ids):
+        super().forget_tracks(track_ids)
+        for track_id in  track_ids:
+            LOGGER.info("Entferne track %s", track_id)
+            self.obj_tracker.pop(int(track_id), None)
 
     def _distance_to_line(self, centroid: Point) -> tuple[float, Point]:
         """Return signed distance and perpendicular projection onto the trigger line.
@@ -48,47 +90,41 @@ class VehicleCounter(BaseSolution):
         signed_distance = (dx * (centroid.y - start.y) - dy * (centroid.x - start.x)) / hypot(dx, dy)
         return signed_distance, Point(round(projected_x), round(projected_y))
 
-    def process(self, im0, ex_tracks: list[Any] | None = None) -> SolutionResults:
+    def process(self, im0) -> SolutionResults:
         """ Process a video frame and check if the object crosses the triggerline.
 
         This methodes either extracts tracks from the input frames or gets pre computed tracks, annotates bounding boxes, and checks if the triggerline is crossed by any object.
 
         Args:
         im0: (np.ndarray): The input image from the frame to process.
-        ex_tracks (list[Any]): Pre computed tracks.
 
         Returns:
         (SolutionResults): Contains processed image `plot_im`, `total_tracks` (int) representing the total number of tracked objects, and `distance` (float) representing
         the distance between triggerline and objects in pixel.
         """
 
-        distance = []
-        if ex_tracks is None:
-            self.extract_tracks(im0)
-            detections = list(zip(self.boxes, self.track_ids, self.clss, self.confs))
-        else:
-            # BaseSolution.__call__ always reads the tracking profiler's `dt`
-            # after process() returns. Since external tracks deliberately skip
-            # extract_tracks(), initialize that measurement without inference.
-            with self.profilers[0]:
-                pass
-            detections = list(ex_tracks)
-            # Keep BaseSolution's result/logging attributes in sync without
-            # invoking extract_tracks() (and therefore YOLO) a second time.
-            self.boxes = [detection[0] for detection in detections]
-            self.track_ids = [detection[1] for detection in detections]
-            self.clss = [detection[2] for detection in detections]
-            self.confs = [detection[3] for detection in detections]
+        self.extract_tracks(im0)
 
-        annotator = ExtendedSolutionAnnotator(im0.copy(), line_width=self.line_width)
+        annotator = ExtendedSolutionAnnotator(im0, line_width=self.line_width)
+        #annotator = ExtendedSolutionAnnotator(im0.copy(), line_width=self.line_width)
         start, end = self.trigger_line.point1, self.trigger_line.point2
-        cv2.line(annotator.im, (start.x, start.y), (end.x, end.y), (0, 255, 255), 2)
+
+        detections = list(zip(self.boxes, self.track_ids, self.clss, self.confs))
+
+        # TODO Draw line in annotator
+        #cv2.line(annotator.im, (start.x, start.y), (end.x, end.y), (0, 255, 255), 2)
+
+        distance = []
         for box, track_id, cls, conf in detections:
             annotator.box_label(
                 box,
                 color=colors(int(cls), True),
                 label=self.adjust_box_label(cls, conf, track_id),
             )
+
+            # skip distance an vehicle trigger
+            if not self.counter_enabled:
+                continue
 
             #calculate centroids of boxes
             centroid = Point(int((box[0] + box[2]) // 2), int((box[1] + box[3]) // 2))
@@ -97,7 +133,7 @@ class VehicleCounter(BaseSolution):
             pixels_distance, line_point = self._distance_to_line(centroid)
 
             if track_id not in self.obj_tracker:
-                LOGGER.info("Neues Fahrzeug erkannt")
+                LOGGER.info("Neues Fahrzeug erkannt %s", track_id)
                 self.obj_tracker[track_id] = {
                     "distance": pixels_distance,
                     "counter": False
@@ -107,12 +143,31 @@ class VehicleCounter(BaseSolution):
                     self.obj_tracker[track_id]["distance"] = pixels_distance
                 else:
                     if self.obj_tracker[track_id]["distance"] <= self.trigger_threshold:
-                        LOGGER.info("Fahrzeug hat trigger überschritten")
+                        LOGGER.info("Fahrzeug %s hat trigger überschritten", track_id)
                         self.obj_tracker[track_id]["counter"] = True
+
+                        if self.on_vehicle_save:
+                            event_vehicle_id = self.on_vehicle_save(track_id, self.names[int(cls)], float(conf))
+                            if event_vehicle_id is None:
+                                LOGGER.error("Fehler beim speichern von Fahrzeug %s", track_id)
+                                continue
+
+                            if self.recording_enabled:
+                                filename = Path(self.recording_dir) / (f"{datetime.now():%Y-%m-%d_%H-%M-%S}.png")
+                                if cv2.imwrite(filename, im0):
+                                    LOGGER.info("Fahrzeug aufgenommen: %s", filename)
+                                    if self.on_vehicle_record:
+                                        event_photo_id = self.on_vehicle_record(str(filename))
+                                        if event_photo_id is None:
+                                            LOGGER.error("Fehler beim anlegen des speicherpfades in Datenbank %s", filename)
+                                        if self.on_vehicle_link:
+                                            event_link_id = self.on_vehicle_link(event_photo_id, event_vehicle_id)
+                                else:
+                                    LOGGER.error("Felhler Bild konnte nicht gespeichert werden unter: %s", filename)
+
                     self.obj_tracker[track_id]["distance"] = pixels_distance
 
             distance.append(pixels_distance)
-
             annotator.plot_distance_and_line(pixels_distance, centroid, line_point)
 
         plot_im = annotator.result()

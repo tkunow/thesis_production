@@ -10,7 +10,8 @@ export default function App() {
   const [online, setOnline] = useState(false);
   const [calibrationEnabled, setCalibrationEnabled] = useState(false);
   const [trackingEnabled, setTrackingEnabled] = useState(false);
-  const [triggerEnabled, setTriggerEnabled] = useState(false);
+  const [counterEnabled, setCounterEnabled] = useState(false);
+  const [recordingEnabled, setRecordingEnabled] = useState(false);
   const [drawTriggerEnabled, setDrawTriggerEnabled] = useState(false);
   const [line, setLine] = useState(null);
 
@@ -19,7 +20,7 @@ export default function App() {
       const response = await fetch('/api/calibration', { method: 'POST' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const result = await response.json();
-      setCalibrationEnabled(result.calibration_enabled);
+      setCalibrationEnabled(result.enabled);
     } catch (error) {
       console.error('Kalibrierung konnte nicht umgeschaltet werden:', error);
     }
@@ -30,34 +31,49 @@ export default function App() {
       const response = await fetch('/api/tracking', { method: 'POST' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const result = await response.json();
-      setTrackingEnabled(result.tracking_enabled);
+      setTrackingEnabled(result.enabled);
     } catch (error) {
       console.error('Tracking konnte nicht umgeschaltet werden:', error);
     }
   };
-  const activateTrigger = async () => {
+  const activateCounter = async () => {
     try {
       const response = await fetch('/api/counter', { method: 'POST' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const result = await response.json();
-      setTriggerEnabled(result.counter_enabled);
+      setCounterEnabled(result.enabled);
     } catch (error) {
-      console.error('Trigger konnte nicht umgeschaltet werden:', error);
+      console.error('Counter konnte nicht umgeschaltet werden:', error);
     }
   };
-  const activateTriggerLine = async () => {
+  const activateRecording = async () => {
+    try {
+      const response = await fetch('/api/recording', { method: 'POST' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const result = await response.json();
+      setRecordingEnabled(result.enabled);
+    } catch (error) {
+      console.error('Recording konnte nicht umgeschaltet werden:', error);
+    }
+  };
+  const setTriggerLine = async () => {
     if (drawTriggerEnabled) {
-      setDrawTriggerEnabled(false);
+      if (!line) return;
 
-      const response = await fetch('/api/settings/triggerline', {
-        method: 'POST',
-        body: JSON.stringify(line),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      });
-      if (!response.ok) {
-        console.error('Trigger Linie konnte nicht gespeichert werden:', response.status);
+      try {
+        const { line_start_x, line_start_y, line_end_x, line_end_y } = line;
+        const response = await fetch('/api/settings/triggerline', {
+          method: 'PUT',
+          body: JSON.stringify({ line_start_x, line_start_y, line_end_x, line_end_y }),
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        setLine(await response.json());
+        setDrawTriggerEnabled(false);
+      } catch (error) {
+        console.error('Trigger Linie konnte nicht gespeichert werden:', error);
       }
 
       return;
@@ -70,10 +86,13 @@ export default function App() {
     const updateStatus = async () => {
       try {
         const response = await fetch('/api/status', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const status = await response.json();
         setOnline(status.ready);
         setCalibrationEnabled(status.calibration_enabled);
         setTrackingEnabled(status.tracking_enabled);
+        setCounterEnabled(status.counter_enabled);
+        setRecordingEnabled(status.recording_enabled);
       } catch {
         setOnline(false);
       }
@@ -125,10 +144,13 @@ export default function App() {
               <Button onClick={activateTracking} disabled={!online}>
                 Tracking {trackingEnabled ? 'ausschalten' : 'einschalten'}
               </Button>
-              <Button onClick={activateTrigger} disabled={!online || !trackingEnabled}>
-                Trigger {triggerEnabled ? 'ausschalten' : 'einschalten'}
+              <Button onClick={activateCounter} disabled={!online || !trackingEnabled}>
+                Counter {counterEnabled ? 'ausschalten' : 'einschalten'}
               </Button>
-              <Button onClick={activateTriggerLine} disabled={!online}>
+              <Button onClick={activateRecording} disabled={!online || !counterEnabled}>
+                Recording {recordingEnabled ? 'ausschalten' : 'einschalten'}
+              </Button>
+              <Button onClick={setTriggerLine} disabled={!online}>
                 Trigger Linie {drawTriggerEnabled ? 'speichern' : 'bearbeiten'}
               </Button>
             </div>

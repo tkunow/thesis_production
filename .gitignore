@@ -5,3 +5,6 @@ tracker/node_modules/
 tracker/build/
 storage/
 recordings/
+log/
+photo/
+backup/

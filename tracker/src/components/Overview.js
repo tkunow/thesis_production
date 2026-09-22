@@ -14,7 +14,7 @@ export default function Overview() {
       try {
         const [countResponse, eventResponse] = await Promise.all([
           fetch('/api/vehicles/count', { cache: 'no-store' }),
-          fetch('/api/vehicles/events?limit=1', { cache: 'no-store' }),
+          fetch('/api/vehicles?pageSize=1&startIndex=0', { cache: 'no-store' }),
         ]);
         if (!countResponse.ok || !eventResponse.ok) throw new Error('API nicht verfügbar');
 

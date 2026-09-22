@@ -1,4 +1,5 @@
 import logging
+import asyncio
 import os
 import threading
 import time
@@ -9,24 +10,35 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from detect import CarTracker
 from counter import VehicleCounter
-from persistence import EventWriter
+from persistence import EventWriter, EventReader
 from custom_types import Line, Point
 
 LOGGER = logging.getLogger("image-processing")
 IMGSZ = (384,640)
 BASE_DIR = Path(__file__).resolve().parent
-MYTRAIN = BASE_DIR / "models" / "visdrone_ncnn_model"
-PYTORCH26 = BASE_DIR / "models" / "yolo26n.pt"
+
+
+def resolve_asset_path(path: str) -> str:
+    """Resolve database asset paths relative to this module, preserving absolute paths."""
+    asset_path = BASE_DIR / path
+    if not asset_path.exists():
+        raise FileNotFoundError(f"Model or tracker asset not found: {asset_path}")
+    return str(asset_path)
 
 
 class StreamView:
     """Reads, optionally calibrates and JPEG-encodes one camera stream."""
 
-    def __init__(self, source_url: str, on_frame: Callable[[bytes], None], calibration_file: Path,
-                 jpeg_quality: int = 80, output_fps: float = 15, tracking_fps: float = 3,
-                 reconnect_delay: float = 3, database_path: str | Path = "data/tracker.db",
+    def __init__(self,
+                 source_url: str,
+                 on_frame: Callable[[bytes], None],
+                 calibration_file: Path,
+                 jpeg_quality: int = 80,
+                 output_fps: float = 15,
+                 tracking_fps: float = 3,
+                 reconnect_delay: float = 3,
+                 database_path: str | Path = "data/tracker.db",
                  ) -> None:
         self.source_url = source_url
         self.on_frame = on_frame
@@ -45,24 +57,24 @@ class StreamView:
         self._tracking_frame = None
         self._tracker_lock = threading.Lock()
 
-        self.car_tracker = CarTracker(
-            model=str(MYTRAIN),
-            imgsz=IMGSZ,
-            fps=max(2, min(5, tracking_fps)),
-            tracker=os.getenv("TRACKER_CONFIG", "bytetrack.yaml"),
-            min_track_observations=int(os.getenv("MIN_TRACK_OBSERVATIONS", "1")),
+        self._event_reader = EventReader(database_path)
+        self.event_writer.start()
+
+        trigger = self._event_reader.get_trigger()
+
+        self.vehicle_counter = VehicleCounter(
+            model=resolve_asset_path(self._event_reader.get_current_model()["path"]),
+            tracker=resolve_asset_path(self._event_reader.get_current_tracker()["path"]),
             show=False,
+            imgsz=IMGSZ,
             verbose=False,
             conf=0.6,
-            recording_dir=os.getenv("RECORDING_DIR", "tracked"),
-            on_vehicle_counted=self._record_vehicle,
-            on_video_started=self._record_video,
-            on_video_finished=self.event_writer.finish_video,
-            on_vehicle_linked=self.event_writer.link_vehicle_to_video,
+            trigger_line=Line(Point(trigger["line_start_x"], trigger["line_start_y"]), Point(trigger["line_end_x"], trigger["line_end_y"])),
+            recording_dir=self._event_reader.get_recording_setting()["photo_path"],
+            on_vehicle_save=self._save_vehicle,
+            on_vehicle_link=self.event_writer.link_vehicle_to_photo,
+            on_vehicle_record=self._record_photo,
             # classes=[3],  # VisDrone class 3 = car
-        )
-        self.vehicle_counter = VehicleCounter(
-            trigger_line=Line(Point(322, 342), Point(330, 36))
         )
 
         config = np.load(calibration_file)
@@ -73,7 +85,7 @@ class StreamView:
         self._map_y = None
         self._map_size: tuple[int, int] | None = None
 
-    def _record_vehicle(self, track_id: int, vehicle_class: str, confidence: float) -> int | None:
+    def _save_vehicle(self, track_id: int, vehicle_class: str, confidence: float) -> int | None:
         try:
             event_id = self.event_writer.record_vehicle(
                 self.session_id, track_id, vehicle_class, confidence
@@ -84,11 +96,11 @@ class StreamView:
             LOGGER.exception("Fahrzeugereignis konnte nicht gespeichert werden")
             return None
 
-    def _record_video(self, video_path: str) -> int | None:
+    def _record_photo(self, photo_path: str) -> int | None:
         try:
-            return self.event_writer.record_video(video_path)
+            return self.event_writer.record_photo(photo_path)
         except Exception:
-            LOGGER.exception("Videoereignis konnte nicht gespeichert werden")
+            LOGGER.exception("Frame konnte nicht gespeichert werden")
             return None
 
     def set_calibration(self, enabled: bool | None = None) -> bool:
@@ -107,27 +119,14 @@ class StreamView:
             LOGGER.info("Objekterkennung und Tracking aktiviert")
         else:
             LOGGER.info("Objekterkennung und Tracking deaktiviert")
-            with self._tracker_lock:
-                self.car_tracker.stop_recording()
         with self._tracking_condition:
             self._tracking_condition.notify()
         return self.tracker_enabled
-
-    def set_counter(self, enabled: bool | None = None) -> bool:
-        new_state = not self.counter_enabled if enabled is None else enabled
-        self.counter_enabled = new_state
-        if self.counter_enabled:
-            LOGGER.info("Digitaler Trigger aktiviert")
-        else:
-            LOGGER.info("Digitaler Trigger deaktiviert")
-        return self.counter_enabled
 
     def stop(self) -> None:
         self._stop_event.set()
         with self._tracking_condition:
             self._tracking_condition.notify()
-        with self._tracker_lock:
-            self.car_tracker.stop_recording()
         if self._capture is not None:
             self._capture.release()
 
@@ -162,12 +161,8 @@ class StreamView:
             started_at = time.monotonic()
             try:
                 with self._tracker_lock:
-                    results = self.car_tracker(frame)
+                    results = self.vehicle_counter(frame)
                     tracked_frame = results.plot_im
-
-                    if self.counter_enabled:
-                        distance_result = self.vehicle_counter(frame, results.extracted_tracks)
-                        tracked_frame = distance_result.plot_im
 
                 if self.tracker_enabled:
                     success, encoded = cv2.imencode(
@@ -192,14 +187,14 @@ class StreamView:
             try:
                 self._capture = cv2.VideoCapture(self.source_url)
                 if not self._capture.isOpened():
-                    raise RuntimeError("Videoquelle konnte nicht geoeffnet werden")
+                    LOGGER.error("Videoquelle konnte nicht geoeffnet werden: %s", self.source_url)
 
                 LOGGER.info("Videoquelle verbunden")
                 while self._capture.isOpened() and not self._stop_event.is_set():
                     started_at = time.monotonic()
                     success, frame = self._capture.read()
                     if not success:
-                        raise RuntimeError("Videoquelle liefert keine Frames mehr")
+                        LOGGER.error("Videoquelle liefert keine Frames mehr")
 
                     if self.calibration_enabled:
                         frame = self.calibrate(frame)
@@ -227,26 +222,3 @@ class StreamView:
                     self._capture = None
         tracking_thread.join(timeout=5)
         self.event_writer.stop()
-
-
-def main() -> None:
-    """Run image processing without FastAPI while still persisting events."""
-    view = StreamView(
-        source_url=os.environ["SOURCE_URL"],
-        on_frame=lambda _: None,
-        calibration_file=BASE_DIR / "matrix" / "camera_calibration.npz",
-        jpeg_quality=int(os.getenv("JPEG_QUALITY", "80")),
-        output_fps=float(os.getenv("OUTPUT_FPS", "15")),
-        tracking_fps=float(os.getenv("TRACKING_FPS", "3")),
-        reconnect_delay=float(os.getenv("RECONNECT_DELAY", "3")),
-        database_path=os.getenv("DATABASE_PATH", "data/tracker.db"),
-    )
-    view.set_tracking(True)
-    try:
-        view.run()
-    except KeyboardInterrupt:
-        view.stop()
-
-
-if __name__ == "__main__":
-    main()

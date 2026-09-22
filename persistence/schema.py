@@ -1,12 +1,9 @@
 import sqlite3
 
-
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS videos (
+CREATE TABLE IF NOT EXISTS photo (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    video_path TEXT NOT NULL UNIQUE,
-    started_at TEXT NOT NULL,
-    ended_at TEXT
+    path TEXT NOT NULL UNIQUE
 );
 CREATE TABLE IF NOT EXISTS vehicle_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -14,21 +11,51 @@ CREATE TABLE IF NOT EXISTS vehicle_events (
     session_id TEXT NOT NULL,
     track_id INTEGER NOT NULL,
     vehicle_class TEXT NOT NULL,
-    confidence REAL,
+    confidence REAL NOT NULL,
     UNIQUE (session_id, track_id)
 );
-CREATE TABLE IF NOT EXISTS video_vehicle_events (
-    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS photo_vehicle_events (
+    photo_id INTEGER NOT NULL REFERENCES photo(id) ON DELETE CASCADE,
     vehicle_event_id INTEGER NOT NULL REFERENCES vehicle_events(id) ON DELETE CASCADE,
-    PRIMARY KEY (video_id, vehicle_event_id)
+    PRIMARY KEY (photo_id, vehicle_event_id)
 );
 CREATE TABLE IF NOT EXISTS settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
+    source TEXT NOT NULL DEFAULT 'rtsp://rstpUser:1B9p27HXwgAH1H@192.168.1.64:554/Streaming/channels/102',
+    current_model INTEGER NOT NULL REFERENCES model(id) DEFAULT 2,
+    current_tracker INTEGER NOT NULL REFERENCES tracker(id) DEFAULT 2,
+    backup_path TEXT NOT NULL DEFAULT backup,
+    photo_path TEXT NOT NULL DEFAULT photo,
+    loglevel INTEGER NOT NULL DEFAULT 1,
+    log_path TEXT NOT NULL DEFAULT log,
+    trigger_line INTEGER NOT NULL REFERENCES  trigger(id) DEFAULT 1,
+    roi INTEGER NOT NULL REFERENCES  roi(id) DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS trigger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     line_start_x INTEGER NOT NULL DEFAULT 10,
     line_start_y INTEGER NOT NULL DEFAULT 10,
-    line_end_x INTEGER NOT NULL DEFAULT 30,
-    line_end_y INTEGER NOT NULL DEFAULT 10,
-    line_width INTEGER NOT NULL DEFAULT 5
+    line_end_x INTEGER NOT NULL DEFAULT 310,
+    line_end_y INTEGER NOT NULL DEFAULT 110
+);
+CREATE TABLE IF NOT EXISTS roi (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    roi_left_up_x INTEGER NOT NULL DEFAULT 0,
+    roi_left_up_y INTEGER NOT NULL DEFAULT 0,
+    roi_right_down_x INTEGER NOT NULL DEFAULT 320,
+    roi_right_down_y INTEGER NOT NULL DEFAULT 320
+);
+CREATE TABLE IF NOT EXISTS model (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    path TEXT NOT NULL,
+    UNIQUE(name, path)
+);
+CREATE TABLE IF NOT EXISTS tracker (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    path TEXT NOT NULL,
+    UNIQUE(name, path)
 );
 CREATE INDEX IF NOT EXISTS idx_vehicle_events_detected_at ON vehicle_events(detected_at);
 DROP VIEW IF EXISTS vehicle_count;
@@ -39,10 +66,27 @@ SELECT
     SUM(CASE WHEN date(detected_at, 'localtime') >=
                   date('now', 'localtime', 'weekday 0', '-6 days') THEN 1 ELSE 0 END) AS week
 FROM vehicle_events;
+INSERT OR REPLACE INTO model (id, name, path) 
+VALUES 
+    (1, "yolo26n_ncnn", "models/yolo26n_ncnn_model"), 
+    (2, "visdrone_ncnn", "models/visdrone_ncnn_model"),
+    (3, "visdrone_openvino", "models/visdrone_openvino_model");
+INSERT OR REPLACE INTO tracker (id, name, path) 
+VALUES 
+    (1, "deepocsort", "tracker/deepocsort.yaml"),
+    (2, "bytetrack", "tracker/bytetrack.yaml"), 
+    (3, "botsort", "tracker/botsort.yaml"), 
+    (4, "fasttrack", "tracker/fasttrack.yaml"),
+    (5, "ocsort", "tracker/ocsort.yaml"),
+    (6, "tracktrack", "tracker/tracktrack.yaml");
+INSERT OR IGNORE INTO trigger (id) VALUES (1);
+INSERT OR IGNORE INTO roi (id) VALUES (1);
 INSERT OR IGNORE INTO settings (id) VALUES (1);
 """
 
-REQUIRED_TABLES = {"videos", "vehicle_events", "video_vehicle_events", "settings"}
+REQUIRED_TABLES = {"photo", "vehicle_events", "photo_vehicle_events", "settings", "model", "tracker", "trigger", "roi"}
+TABLES = ("photo_vehicle_events", "settings", "photo", "vehicle_events", "model", "tracker", "trigger", "roi")
+
 
 
 def configure_connection(connection: sqlite3.Connection) -> None:

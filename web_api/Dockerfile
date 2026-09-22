@@ -18,15 +18,12 @@ RUN pip install --no-cache-dir torch==2.13.0 torchvision==0.28.0 \
     && pip install --no-cache-dir --force-reinstall --no-deps opencv-python-headless==4.12.0.88
 RUN pip install --no-cache-dir wsproto==1.2.0 shapely==2.1.2
 COPY web_api/main.py .
-COPY image_processing/stream.py .
-COPY image_processing/detect.py .
-COPY image_processing/extended_solutions.py .
-COPY image_processing/counter.py .
-COPY image_processing/custom_types.py .
+COPY image_processing/*.py ./
 COPY persistence ./persistence
 COPY image_processing/matrix ./matrix
 COPY image_processing/models ./models
+COPY image_processing/tracker ./tracker
 COPY --from=frontend /frontend/build ./static
-RUN mkdir -p /app/data /app/tracked
+RUN mkdir -p /app/data /app/photo /app/log /app/backup
 EXPOSE 8000
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

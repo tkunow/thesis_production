@@ -4,7 +4,8 @@ import './index.css';
 // import Button from './components/Button.js';
 // import Logger from './components/Logger.js';
 // import Overview from './components/Overview.js';
-import FrameCanvas from './components/Canvas';
+import LiveView from './components/live_view';
+import SavetyView from './components/savety_view';
 
 import Sidebar from './components/Sidebar';
 import type { ViewOption } from './components/Sidebar';
@@ -168,14 +169,14 @@ import type { ViewOption } from './components/Sidebar';
 
 
 export default function App() {
-  const [view, setView] = useState<ViewOption>("view");
+  const [view, setView] = useState<ViewOption>("live");
 
   return (
-    <main className="flex">
-        <section className="flex-1">
-          <Sidebar onViewChange={setView} ></Sidebar>
+    <main className="flex min-h-screen">
+        <section className="flex-none">
+          <Sidebar view={view} onViewChange={setView} ></Sidebar>
         </section>
-        <section className="flex-2">
+        <section className="flex-1">
           {handleViewChange(view)}
         </section>
     </main>
@@ -183,12 +184,12 @@ export default function App() {
 }
 
 function handleViewChange(view: ViewOption) {
-    if (view == "view")
-      return <FrameCanvas />
+    if (view == "live")
+      return <LiveView />
     else if (view == "configuration")
       return <p>Configuration</p>
     else if (view == "safety")
-      return <p>Safety</p>
+      return <SavetyView />
 }
 
 const rootElement = document.getElementById('root');

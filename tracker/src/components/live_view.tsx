@@ -80,6 +80,7 @@ export default function LiveView(){
 
     return (
         <ViewElement barElement={
+            <>
                 <li className='flex items-center gap-2 mb-5'>
                     <span className={`h-2.5 w-2.5 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`} />
                     {online ? 'Live' : 'Warte aus Stream'}
@@ -108,45 +109,8 @@ export default function LiveView(){
                         Zeige Debug {showDebug ? 'ausschalten' : 'einschalten'}
                     </Button>
                 </li>
+            </>
         }
         viewElement={<FrameCanvas />}></ViewElement>
     )
-
-//     return (
-//         <div className='flex h-full text-white'>
-//             <ul className='flex-none flex flex-col items-center bg-slate-600 p-3'>
-//                 <li className='flex items-center gap-2 mb-5'>
-//                     <span className={`h-2.5 w-2.5 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-//                     {online ? 'Live' : 'Warte aus Stream'}
-//                 </li>
-//                 <li className='mb-5'>
-//                     <h2>Stream Information</h2>
-//                     <StreamInfoBox name='Auflösung' value='(640x320)'></StreamInfoBox>
-//                     <StreamInfoBox name='FPS' value={10}></StreamInfoBox>
-//                     <StreamInfoBox name='Kalibrierung' value={calibrationEnabled ? "aktiviert" : "deaktiviert"}></StreamInfoBox>
-//                     <StreamInfoBox name='Tracking' value={trackingEnabled ? "aktiviert" : "deaktiviert"}></StreamInfoBox>
-//                     <StreamInfoBox name='Zählung' value={counterEnabled ? "aktiviert" : "deaktiviert"}></StreamInfoBox>
-//                     <StreamInfoBox name='Aufnahme' value={recordingEnabled ? "aktiviert" : "deaktiviert"}></StreamInfoBox>
-//                 </li>
-//                 <li className='mb-5'>
-//                     <Button onClick={activateShowTrigger} disabled={!online}>
-//                         Zeige Trigger {showTrigger ? 'ausschalten' : 'einschalten'}
-//                     </Button>
-//                 </li>
-//                 <li className='mb-5'>
-//                     <Button onClick={activateShowRoi} disabled={!online}>
-//                         Zeige Roi {showRoi ? 'ausschalten' : 'einschalten'}
-//                     </Button>
-//                 </li>
-//                 <li className='mb-5'>
-//                     <Button onClick={activateShowDebug} disabled={!online}>
-//                         Zeige Debug {showDebug ? 'ausschalten' : 'einschalten'}
-//                     </Button>
-//                 </li>
-//             </ul>
-//             <div className='flex-1'>
-//                 <FrameCanvas></FrameCanvas>
-//             </div>
-//         </div>
-//     )
-// }
+}

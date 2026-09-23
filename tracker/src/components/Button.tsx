@@ -1,5 +1,7 @@
+import { ReactNode } from "react";
+
 interface ButtonProps {
-    children: string[];
+    children: ReactNode
     onClick: () => void;
     disabled?: boolean;
 }

@@ -55,12 +55,9 @@ interface BackupItem {
     date: string;
     path: string;
 }
-interface BackupListProp {
-    items: BackupItem[];
-}
 
 function BackupView(){
-    const [backupList, setBackupList] = useState<BackupListProp>({items: []});
+    const [backupList, setBackupList] = useState<BackupItem[]>([]);
     const [selectedBackup, setSelectedBackup] = useState<BackupItem | null>(null);
 
 
@@ -101,7 +98,7 @@ function BackupView(){
                 if (!response.ok)
                     throw new Error(`HTTP ${response.status}`);
 
-                const items: BackupListProp = await response.json();
+                const items: BackupItem[] = await response.json();
                 setBackupList(items)
             } catch(error) {
                 console.error("Backups konnten nicht geladen werden", error);
@@ -132,15 +129,15 @@ function BackupView(){
                         {selectedBackup === null ? "Backup auswählen" : selectedBackup.date}
                     </button>
                     <select value={selectedBackup ? String(selectedBackup.id) : ""}
-                            disabled={backupList.items.length === 0}
+                            disabled={backupList.length === 0}
                             onChange={event => {
-                                const backup = backupList.items.find(item => String(item.id) === event.target.value);
+                                const backup = backupList.find(item => String(item.id) === event.target.value);
                                 setSelectedBackup(backup ?? null);
                                 }}>
                         <option value="">
-                            {backupList.items.length === 0 ? "Keine Backups verfügbar" : "Backup auswählen"}
+                            {backupList.length === 0 ? "Keine Backups verfügbar" : "Backup auswählen"}
                         </option>
-                        {backupList.items.map(backup => (
+                        {backupList.map(backup => (
                             <option key={backup.id} value={String(backup.id)}>{backup.date}</option>
                         ))}
                     </select>

@@ -69,6 +69,16 @@ class EventReader:
             ).fetchone()
             return dict(row)
 
+    def get_backup(self) -> list[dict[str, str | int]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                    Select *
+                    FROM backup
+                """
+            ).fetchall()
+            return [dict(row) for row in rows]
+
     def get_settings(self) -> dict[str, Any]:
         with self._connect() as connection:
             setting = connection.execute(
@@ -121,7 +131,7 @@ class EventReader:
     def get_trigger(self) -> dict[str, int]:
         with self._connect() as connection:
             row = connection.execute(
-                """ SELECT t.id, t.line_start_x, t.line_start_y, t.line_end_x, t.line_end_y
+                """ SELECT t.id, t.line_start_x, t.line_start_y, t.line_end_x, t.line_end_y, t.threshold
                     FROM settings
                     LEFT JOIN trigger AS t on settings.trigger_line = t.id
                     WHERE settings.id == 1

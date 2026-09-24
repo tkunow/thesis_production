@@ -23,8 +23,6 @@ export default function LiveView(){
     const [showRoi, setShowRoi] = useState(false);
     const [showDebug, setShowDebug] = useState(false);
     const [calibrationEnabled, setCalibrationEnabled] = useState(false);
-    const [trackingEnabled, setTrackingEnabled] = useState(false);
-    const [counterEnabled, setCounterEnabled] = useState(false);
     const [recordingEnabled, setRecordingEnabled] = useState(false);
 
     const activateShowTrigger = async () => {
@@ -64,8 +62,6 @@ export default function LiveView(){
                 const status = await response.json();
                 setOnline(status.ready);
                 setCalibrationEnabled(status.calibration_enabled);
-                setTrackingEnabled(status.tracking_enabled);
-                setCounterEnabled(status.counter_enabled);
                 setRecordingEnabled(status.recording_enabled);
             } catch {
                 setOnline(false);
@@ -90,8 +86,6 @@ export default function LiveView(){
                     <StreamInfoBox name='Auflösung' value='(640x320)'></StreamInfoBox>
                     <StreamInfoBox name='FPS' value={10}></StreamInfoBox>
                     <StreamInfoBox name='Kalibrierung' value={calibrationEnabled ? "aktiviert" : "deaktiviert"}></StreamInfoBox>
-                    <StreamInfoBox name='Tracking' value={trackingEnabled ? "aktiviert" : "deaktiviert"}></StreamInfoBox>
-                    <StreamInfoBox name='Zählung' value={counterEnabled ? "aktiviert" : "deaktiviert"}></StreamInfoBox>
                     <StreamInfoBox name='Aufnahme' value={recordingEnabled ? "aktiviert" : "deaktiviert"}></StreamInfoBox>
                 </li>
                 <li className='mb-5'>

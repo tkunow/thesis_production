@@ -31,8 +31,6 @@ class ControllerConfig(StatusConfig):
 class ControllerStatus(StatusConfig):
     ready: bool
     calibration_enabled: bool
-    tracking_enabled: bool
-    counter_enabled: bool
     recording_enabled: bool
 
 class LineConfig(BaseModel):
@@ -72,6 +70,7 @@ class TrackingModel(BaseModel):
 
 class TriggerLine(LineConfig):
     id: int
+    threshold: int
 
 class Roi(RoiConfig):
     id: int
@@ -85,6 +84,11 @@ class Settings(BaseModel):
     current_tracker: TrackingModel
     trigger: TriggerLine
     roi: Roi
+
+class BackupItem(BaseModel):
+    id: int
+    date: str
+    path: str
 
 class WebSocketLogHandler(logging.Handler):
     """Forwards log records to bounded asyncio queues without blocking worker threads."""
@@ -173,7 +177,7 @@ async def lifespan(_: FastAPI):
     def publish_frame(frame: bytes) -> None:
         asyncio.run_coroutine_threadsafe(frames.update(frame), loop)
 
-    # TODOD: use DB entry as default
+    # TODO: use DB entry as default
     stream_view = StreamView(
         source_url="rtsp://rstpUser:1B9p27HXwgAH1H@192.168.1.64:554/Streaming/channels/102",
         on_frame=publish_frame,
@@ -205,8 +209,6 @@ async def status() -> ControllerStatus:
         msg="show Controller status",
         ready=age is not None and age < 5,
         calibration_enabled=stream_view.calibration_enabled if stream_view else False,
-        tracking_enabled=stream_view.tracker_enabled if stream_view else False,
-        counter_enabled=stream_view.vehicle_counter.counter_enabled if stream_view else False,
         recording_enabled=stream_view.vehicle_counter.recording_enabled if stream_view else False,
     )
 
@@ -334,19 +336,13 @@ async def reset() -> Response:
       await asyncio.to_thread(stream_view.event_writer.reset)
       return Response(status_code=204)
 
+@app.get("/api/settings/backup", response_model=list[BackupItem])
+async def show_backups() -> list[BackupItem]:
+    return await asyncio.to_thread(event_reader.get_backup)
+
 # TODO: Make Backup
 @app.post("/api/settings/backup", status_code=201, response_model=StatusConfig)
 async def do_backup() -> StatusConfig:
-    return StatusConfig(status="ok", msg="function not implemented")
-
-# TODO: Get Backups
-# dieser Form
-#  [
-#    { "id": 1, "date": "2026.09.23.10.30.00", "path": "backup/test.json" },
-#    { "id": 2, "date": "2026.09.23.11.00.00", "path": "backup/test2.json" }
-#  ]
-@app.get("/api/settings/backup", response_model=StatusConfig)
-async def show_backups() -> StatusConfig:
     return StatusConfig(status="ok", msg="function not implemented")
 
 # TODO: Wende Backup an
@@ -359,7 +355,7 @@ async def try_backups(backup_id: int) -> StatusConfig:
 async def post_loglevel() -> StatusConfig:
     return StatusConfig(status="ok", msg="function not implemented")
 
-# TODO: Implement record in backend - Setting for calibration, tracking, counting, recording
+# TODO: Implement record in backend - Setting to activate calibration, recording in settings
 #@app.post("/api/settings/record", status_code=202)
 #async def post_record() -> dict:
 #    return {}
@@ -368,16 +364,6 @@ async def post_loglevel() -> StatusConfig:
 async def calibration() -> ControllerConfig:
     enabled = stream_view.set_calibration() if stream_view is not None else False
     return ControllerConfig(status="ok", msg=f"calibration changed to {enabled}",  enabled=enabled)
-
-@app.post("/api/tracking", status_code=202, response_model=ControllerConfig)
-async def tracking() -> ControllerConfig:
-    enabled = stream_view.set_tracking() if stream_view is not None else False
-    return ControllerConfig(status="ok", msg=f"tracking changed to {enabled}",  enabled=enabled)
-
-@app.post("/api/counter", status_code=202, response_model=ControllerConfig)
-async def counter() -> ControllerConfig:
-    enabled = stream_view.vehicle_counter.set_counter_state() if stream_view is not None else False
-    return ControllerConfig(status="ok", msg=f"vehicle counting changed to {enabled}",  enabled=enabled)
 
 @app.post("/api/recording", status_code=202, response_model=ControllerConfig)
 async def recording() -> ControllerConfig:

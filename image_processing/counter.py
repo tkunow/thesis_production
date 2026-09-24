@@ -21,7 +21,6 @@ class VehicleCounter(BaseSolution):
 
     Attributes:
     trigger_line (Line): trigger to count up.
-    counter_enable (bool): enable the vehicle counter.
     recording_enable (bool): enable recording of vehicle after passing the trigger.
     
     Methodes:
@@ -29,7 +28,6 @@ class VehicleCounter(BaseSolution):
     """
     def __init__(self, trigger_line: Line,
                  recording_dir: str | Path,
-                 counter_enable: bool = True,
                  recording_enable: bool = True,
                  on_vehicle_save: Callable[[int, str, float], int | None] | None = None,
                  on_vehicle_link: Callable[[int, int], int | None] | None = None,
@@ -39,7 +37,6 @@ class VehicleCounter(BaseSolution):
         super().__init__(**kwargs)
         self.trigger_line = trigger_line
         self.recording_dir = recording_dir
-        self.counter_enabled = counter_enable
         self.recording_enabled = recording_enable
         self.on_vehicle_link = on_vehicle_link
         self.on_vehicle_save = on_vehicle_save
@@ -55,15 +52,6 @@ class VehicleCounter(BaseSolution):
     def set_trigger_line(self, trigger_line: Line) -> None:
         self.trigger_line = trigger_line
         LOGGER.info("Änderung in Trigger gespeichert")
-
-    def set_counter_state(self, enabled: bool | None = None) -> bool:
-        new_state = not self.counter_enabled if enabled is None else enabled
-        self.counter_enabled = new_state
-        if self.counter_enabled:
-            LOGGER.info("Fahrzeugzählung aktiviert")
-        else:
-            LOGGER.info("Fahrzeugzählung deaktiviert")
-        return self.counter_enabled
 
     def set_recording_state(self, enabled: bool | None = None) -> bool:
         new_state = not self.recording_enabled if enabled is None else enabled
@@ -120,10 +108,6 @@ class VehicleCounter(BaseSolution):
 
         distance = []
         for box, track_id, clss, conf in detections:
-
-            # skip distance an vehicle trigger
-            if not self.counter_enabled:
-                continue
 
             #calculate centroids of boxes
             centroid = Point(int((box[0] + box[2]) // 2), int((box[1] + box[3]) // 2))

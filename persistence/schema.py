@@ -31,12 +31,18 @@ CREATE TABLE IF NOT EXISTS settings (
     trigger_line INTEGER NOT NULL REFERENCES  trigger(id) DEFAULT 1,
     roi INTEGER NOT NULL REFERENCES  roi(id) DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS backup (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT NOT NULL,
+    date TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS trigger (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     line_start_x INTEGER NOT NULL DEFAULT 10,
     line_start_y INTEGER NOT NULL DEFAULT 10,
     line_end_x INTEGER NOT NULL DEFAULT 310,
-    line_end_y INTEGER NOT NULL DEFAULT 110
+    line_end_y INTEGER NOT NULL DEFAULT 110,
+    threshold INTEGER NOT NULL DEFAULT 10
 );
 CREATE TABLE IF NOT EXISTS roi (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -84,8 +90,8 @@ INSERT OR IGNORE INTO roi (id) VALUES (1);
 INSERT OR IGNORE INTO settings (id) VALUES (1);
 """
 
-REQUIRED_TABLES = {"photo", "vehicle_events", "photo_vehicle_events", "settings", "model", "tracker", "trigger", "roi"}
-TABLES = ("photo_vehicle_events", "settings", "photo", "vehicle_events", "model", "tracker", "trigger", "roi")
+REQUIRED_TABLES = {"photo", "vehicle_events", "photo_vehicle_events", "settings", "model", "tracker", "trigger", "roi", "backup"}
+TABLES = ("photo_vehicle_events", "settings", "photo", "vehicle_events", "model", "tracker", "trigger", "roi", "backup")
 
 
 

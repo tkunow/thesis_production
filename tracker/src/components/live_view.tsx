@@ -114,7 +114,7 @@ export default function LiveView(){
                     </Button>
                 </div>
                 <div className='ml-auto my-auto'>
-                    <span className={`h-2.5 w-2.5 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                    <span className={`h-2.5 w-2.5 mr-2 inline-block rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`} />
                     {online ? 'Live' : 'Warte aus Stream'}
                 </div>
             </div>

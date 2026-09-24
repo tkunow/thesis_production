@@ -32,6 +32,8 @@ class ControllerStatus(StatusConfig):
     ready: bool
     calibration_enabled: bool
     recording_enabled: bool
+    show_trigger: bool
+    show_roi: bool
 
 class LineConfig(BaseModel):
     line_start_x: int
@@ -210,6 +212,8 @@ async def status() -> ControllerStatus:
         ready=age is not None and age < 5,
         calibration_enabled=stream_view.calibration_enabled if stream_view else False,
         recording_enabled=stream_view.vehicle_counter.recording_enabled if stream_view else False,
+        show_trigger=bool(await asyncio.to_thread(event_reader.get_trigger_active)),
+        show_roi=bool(await asyncio.to_thread(event_reader.get_roi_active)),
     )
 
 # TODO: check Database, check video stream
@@ -264,7 +268,14 @@ async def update_triggerline(config: LineConfig) -> TriggerLine:
         stream_view.event_writer.save_triggerline,
         trigger,
     )
-# TODO: route "api/settings/triggerline/show" um den Trigger in LiveView zu zeigen
+
+@app.post("/api/settings/triggerline/show", response_model=ControllerConfig)
+async def get_trigger_show() -> ControllerConfig:
+    show = await asyncio.to_thread(event_reader.get_trigger_active)
+    LOGGER.info("activate trigger: %s", not bool(show))
+    await asyncio.to_thread(stream_view.event_writer.set_trigger_show, int(not bool(show)),)
+
+    return ControllerConfig(status="ok", msg=f"trigger show changed to {not bool(show)}",  enabled=(not bool(show)))
 
 @app.get("/api/settings/roi", response_model=Roi)
 async def get_roi() -> Roi:
@@ -280,7 +291,13 @@ async def update_roi(config: RoiConfig) -> Roi:
         stream_view.event_writer.save_roi,
         config.model_dump(),
     )
-# TODO: route "api/settings/roi/show" um die Roi in LiveView zu zeigen
+@app.post("/api/settings/roi/show", response_model=ControllerConfig)
+async def get_roi_show() -> ControllerConfig:
+    show = await asyncio.to_thread(event_reader.get_roi_active)
+    LOGGER.info("activate roi: %s", not bool(show))
+    await asyncio.to_thread(stream_view.event_writer.set_roi_show, int(not bool(show)),)
+
+    return ControllerConfig(status="ok", msg=f"roi show changed to {not bool(show)}",  enabled=(not bool(show)))
 
 # TODO: route "api/settings/debug/show" um plot_im in LiveView zu zeigen
 # TODO: route "api/settings/debug" debug info für tracking

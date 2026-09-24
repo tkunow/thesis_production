@@ -83,7 +83,7 @@ class EventReader:
         with self._connect() as connection:
             setting = connection.execute(
                 """
-                    SELECT s.source, s.backup_path, s.photo_path, s.loglevel, s.log_path, s.trigger_line, s.roi,
+                    SELECT s.source, s.backup_path, s.photo_path, s.loglevel, s.log_path, s.trigger_line, s.trigger_active, s.roi, s.roi_active,
                     	m.id AS model_id, m.name AS model_name, m.path AS model_path,
                     	t.id AS tracker_id, t.name AS tracker_name, t.path AS tracker_path,
                     	tg.id AS trigger_id, tg.line_start_x, tg.line_start_y, tg.line_end_x, tg.line_end_y,
@@ -139,6 +139,15 @@ class EventReader:
             ).fetchone()
             return dict(row)
 
+    def get_trigger_active(self) -> int:
+        with self._connect() as connection:
+            row = connection.execute(
+                """ 
+                    SELECT trigger_active FROM settings
+                """
+            ).fetchone()
+            return int(dict(row)["trigger_active"])
+
     def get_roi(self) -> dict[str, int]:
         with self._connect() as connection:
             row = connection.execute(
@@ -149,6 +158,15 @@ class EventReader:
                 """
             ).fetchone()
             return dict(row)
+
+    def get_roi_active(self) -> int:
+        with self._connect() as connection:
+            row = connection.execute(
+                """ 
+                    SELECT roi_active FROM settings
+                """
+            ).fetchone()
+            return int(dict(row)["roi_active"])
 
     def get_models(self) -> list[dict[str, Any]]:
         with self._connect() as connection:

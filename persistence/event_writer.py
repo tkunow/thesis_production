@@ -101,6 +101,26 @@ class EventWriter:
                 LOGGER.exception("TriggerLinie konnte nicht gespeichert werden")
         return self._execute(operation)
 
+    def set_trigger_show(self, active: int) -> None:
+        def operation(connection):
+            row = connection.execute(
+                """Update settings
+                    SET trigger_active=?
+                    WHERE id == 1
+                """,(active,),
+            )
+        return self._execute(operation)
+
+    def set_roi_show(self, active: int) -> None:
+        def operation(connection):
+            row = connection.execute(
+                """Update settings
+                    SET roi_active=?
+                    WHERE id == 1
+                """,(active,),
+            )
+        return self._execute(operation)
+
     def save_roi(self, config: dict[str, int]) -> dict[str, int]:
         def operation(connection):
             try:
@@ -180,7 +200,7 @@ class EventWriter:
                     SET recording=?
                     WHERE id=1
                 """,
-                (activate)
+                (activate,)
             )
             return activate
         return self._execute(operation)
@@ -195,7 +215,7 @@ class EventWriter:
                    (detected_at, session_id, track_id, vehicle_class, confidence)
                    VALUES (?, ?, ?, ?, ?)
                    ON CONFLICT(session_id, track_id) DO NOTHING""",
-                (timestamp, session_id, track_id, vehicle_class, confidence),
+                (timestamp, session_id, track_id, vehicle_class, confidence,),
             )
             row = connection.execute(
                 "SELECT id FROM vehicle_events WHERE session_id=? AND track_id=?",
@@ -209,7 +229,7 @@ class EventWriter:
         def operation(connection):
             row = connection.execute(
                 "INSERT INTO photo(path, date) VALUES (?, ?)",
-                (photo_path, date),
+                (photo_path, date,),
             ).lastrowid
             return int(row)
         return self._execute(operation)

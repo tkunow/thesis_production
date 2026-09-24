@@ -205,11 +205,11 @@ class EventWriter:
 
         return self._execute(operation)
 
-    def record_photo(self, photo_path: str) -> int:
-        return self._execute(lambda connection: int(connection.execute(
-            "INSERT INTO photo(path) VALUES (?)",
-            (photo_path,),
-        ).lastrowid))
+    #def record_photo(self, photo_path: str) -> int:
+    #    return self._execute(lambda connection: int(connection.execute(
+    #        "INSERT INTO photo(path) VALUES (?)",
+    #        (photo_path,),
+    #    ).lastrowid))
 
     def link_vehicle_to_photo(self, photo_id: int, vehicle_event_id: int) -> None:
         self._execute(lambda connection: connection.execute(

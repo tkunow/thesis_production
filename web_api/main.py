@@ -31,8 +31,6 @@ class ControllerConfig(StatusConfig):
 class ControllerStatus(StatusConfig):
     ready: bool
     calibration_enabled: bool
-    tracking_enabled: bool
-    counter_enabled: bool
     recording_enabled: bool
 
 class LineConfig(BaseModel):
@@ -72,6 +70,7 @@ class TrackingModel(BaseModel):
 
 class TriggerLine(LineConfig):
     id: int
+    threshold: int
 
 class Roi(RoiConfig):
     id: int
@@ -85,6 +84,11 @@ class Settings(BaseModel):
     current_tracker: TrackingModel
     trigger: TriggerLine
     roi: Roi
+
+class BackupItem(BaseModel):
+    id: int
+    date: str
+    path: str
 
 class WebSocketLogHandler(logging.Handler):
     """Forwards log records to bounded asyncio queues without blocking worker threads."""
@@ -173,7 +177,7 @@ async def lifespan(_: FastAPI):
     def publish_frame(frame: bytes) -> None:
         asyncio.run_coroutine_threadsafe(frames.update(frame), loop)
 
-    # TODOD: use DB entry as default
+    # TODO: use DB entry as default
     stream_view = StreamView(
         source_url="rtsp://rstpUser:1B9p27HXwgAH1H@192.168.1.64:554/Streaming/channels/102",
         on_frame=publish_frame,
@@ -196,6 +200,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Tracker Stream API", lifespan=lifespan)
 
+# TODO: übermittel Stream information
 @app.get("/api/status", response_model=ControllerStatus)
 async def status() -> ControllerStatus:
     age = time.time() - frames.updated_at if frames.updated_at else None
@@ -204,8 +209,6 @@ async def status() -> ControllerStatus:
         msg="show Controller status",
         ready=age is not None and age < 5,
         calibration_enabled=stream_view.calibration_enabled if stream_view else False,
-        tracking_enabled=stream_view.tracker_enabled if stream_view else False,
-        counter_enabled=stream_view.vehicle_counter.counter_enabled if stream_view else False,
         recording_enabled=stream_view.vehicle_counter.recording_enabled if stream_view else False,
     )
 
@@ -230,6 +233,8 @@ async def get_current_vehicle() -> list[VehicleEvent]:
 @app.get("/api/vehicles/{vehicle_id}", response_model=VehicleEvent)
 async def get_specific_vehicles(vehicle_id: int) -> VehicleEvent:
     return await asyncio.to_thread(event_reader.get_specific_vehicles, vehicle_id)
+
+# TODO: api/restart Restart the container
 
 @app.get("/api/settings", response_model=Settings)
 async def get_settings() -> Settings:
@@ -259,6 +264,7 @@ async def update_triggerline(config: LineConfig) -> TriggerLine:
         stream_view.event_writer.save_triggerline,
         trigger,
     )
+# TODO: route "api/settings/triggerline/show" um den Trigger in LiveView zu zeigen
 
 @app.get("/api/settings/roi", response_model=Roi)
 async def get_roi() -> Roi:
@@ -274,6 +280,10 @@ async def update_roi(config: RoiConfig) -> Roi:
         stream_view.event_writer.save_roi,
         config.model_dump(),
     )
+# TODO: route "api/settings/roi/show" um die Roi in LiveView zu zeigen
+
+# TODO: route "api/settings/debug/show" um plot_im in LiveView zu zeigen
+# TODO: route "api/settings/debug" debug info für tracking
 
 @app.get("/api/settings/model", response_model=list[DetectionModel])
 async def get_models() -> list[DetectionModel]:
@@ -326,9 +336,18 @@ async def reset() -> Response:
       await asyncio.to_thread(stream_view.event_writer.reset)
       return Response(status_code=204)
 
+@app.get("/api/settings/backup", response_model=list[BackupItem])
+async def show_backups() -> list[BackupItem]:
+    return await asyncio.to_thread(event_reader.get_backup)
+
 # TODO: Make Backup
 @app.post("/api/settings/backup", status_code=201, response_model=StatusConfig)
-async def backup() -> StatusConfig:
+async def do_backup() -> StatusConfig:
+    return StatusConfig(status="ok", msg="function not implemented")
+
+# TODO: Wende Backup an
+@app.post("/api/settings/backup/{backup_id}", response_model=StatusConfig)
+async def try_backups(backup_id: int) -> StatusConfig:
     return StatusConfig(status="ok", msg="function not implemented")
 
 # TODO: Set current Loglevel
@@ -336,7 +355,7 @@ async def backup() -> StatusConfig:
 async def post_loglevel() -> StatusConfig:
     return StatusConfig(status="ok", msg="function not implemented")
 
-# TODO: Implement record in backend - Setting for calibration, tracking, counting, recording
+# TODO: Implement record in backend - Setting to activate calibration, recording in settings
 #@app.post("/api/settings/record", status_code=202)
 #async def post_record() -> dict:
 #    return {}
@@ -345,16 +364,6 @@ async def post_loglevel() -> StatusConfig:
 async def calibration() -> ControllerConfig:
     enabled = stream_view.set_calibration() if stream_view is not None else False
     return ControllerConfig(status="ok", msg=f"calibration changed to {enabled}",  enabled=enabled)
-
-@app.post("/api/tracking", status_code=202, response_model=ControllerConfig)
-async def tracking() -> ControllerConfig:
-    enabled = stream_view.set_tracking() if stream_view is not None else False
-    return ControllerConfig(status="ok", msg=f"tracking changed to {enabled}",  enabled=enabled)
-
-@app.post("/api/counter", status_code=202, response_model=ControllerConfig)
-async def counter() -> ControllerConfig:
-    enabled = stream_view.vehicle_counter.set_counter_state() if stream_view is not None else False
-    return ControllerConfig(status="ok", msg=f"vehicle counting changed to {enabled}",  enabled=enabled)
 
 @app.post("/api/recording", status_code=202, response_model=ControllerConfig)
 async def recording() -> ControllerConfig:
@@ -397,3 +406,13 @@ if frontend.exists():
         if path and requested.is_relative_to(frontend.resolve()) and requested.is_file():
             return FileResponse(requested)
         return FileResponse(frontend / "index.html")
+
+#@app.get("/api/status")
+#async def status() -> dict:
+#    age = time.time() - frames.updated_at if frames.updated_at else None
+#    return {
+#        "ready": age is not None and age < 5,
+#        "frame_age_seconds": age,
+#        "calibration_enabled": stream_view.calibration_enabled if stream_view else False,
+#        "tracking_enabled": stream_view.tracker_enabled if stream_view else False,
+#    }

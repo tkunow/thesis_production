@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
+type LogLevel = "debug" | "info" | "warning" | "error" | "critical" | "exception"
+
 const levelStyles = {
   debug: 'text-slate-400',
   info: 'text-cyan-300',
@@ -9,14 +11,21 @@ const levelStyles = {
   exception: 'font-semibold text-red-400',
 };
 
+interface LoggerEntries {
+    timestamp: number;
+    logger: string;
+    level: LogLevel;
+    message: string;
+}
+
 export default function Logger() {
-  const [entries, setEntries] = useState([]);
+  const [entries, setEntries] = useState<LoggerEntries[]>([]);
   const [connected, setConnected] = useState(false);
-  const bottomRef = useRef(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    let socket;
-    let reconnectTimer;
+    let socket: WebSocket;
+    let reconnectTimer: number;
     let stopped = false;
 
     const connect = () => {

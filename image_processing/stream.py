@@ -47,8 +47,6 @@ class StreamView:
         self.session_id = str(uuid4())
         self.event_writer = EventWriter(database_path)
         self.calibration_enabled = False
-        self.tracker_enabled = False
-        self.counter_enabled = False
         self._stop_event = threading.Event()
         self._capture: cv2.VideoCapture | None = None
         self._tracking_condition = threading.Condition()
@@ -110,17 +108,6 @@ class StreamView:
         self.calibration_enabled = not self.calibration_enabled if enabled is None else enabled
         return self.calibration_enabled
 
-    def set_tracking(self, enabled: bool | None = None) -> bool:
-        new_state = not self.tracker_enabled if enabled is None else enabled
-        self.tracker_enabled = new_state
-        if self.tracker_enabled:
-            LOGGER.info("Objekterkennung und Tracking aktiviert")
-        else:
-            LOGGER.info("Objekterkennung und Tracking deaktiviert")
-        with self._tracking_condition:
-            self._tracking_condition.notify()
-        return self.tracker_enabled
-
     def stop(self) -> None:
         self._stop_event.set()
         with self._tracking_condition:
@@ -149,12 +136,8 @@ class StreamView:
         processed_frames = 0
         while not self._stop_event.is_set():
             with self._tracking_condition:
-                if not self.tracker_enabled:
-                    fps_started_at = None
-                    processed_frames = 0
                 self._tracking_condition.wait_for(
-                    lambda: self._stop_event.is_set()
-                    or (self.tracker_enabled and self._tracking_frame is not None)
+                    lambda: self._stop_event.is_set() or self._tracking_frame is not None
                 )
                 if self._stop_event.is_set():
                     break
@@ -168,12 +151,11 @@ class StreamView:
                     results = self.vehicle_counter(frame)
                     tracked_frame = results.plot_im
 
-                if self.tracker_enabled:
-                    success, encoded = cv2.imencode(
-                        ".jpg", tracked_frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality]
-                    )
-                    if success:
-                        self.on_frame(encoded.tobytes())
+                success, encoded = cv2.imencode(
+                    ".jpg", tracked_frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality]
+                )
+                if success:
+                    self.on_frame(encoded.tobytes())
                 processed_frames += 1
             except Exception:
                 LOGGER.exception("Tracking eines Frames fehlgeschlagen")
@@ -208,17 +190,10 @@ class StreamView:
                     if self.calibration_enabled:
                         frame = self.calibrate(frame)
 
-                    if self.tracker_enabled:
-                        with self._tracking_condition:
-                            self._tracking_frame = frame
-                            self._tracking_condition.notify()
-                    elif time.monotonic() - last_preview_at >= self.frame_interval:
-                        last_preview_at = time.monotonic()
-                        success, encoded = cv2.imencode(
-                            ".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality]
-                        )
-                        if success:
-                            self.on_frame(encoded.tobytes())
+                    # detection and tracking in seperate thread to not clog up stream
+                    with self._tracking_condition:
+                        self._tracking_frame = frame
+                        self._tracking_condition.notify()
 
             except RuntimeError as error:
                 LOGGER.warning("Stream unterbrochen: %s", error)

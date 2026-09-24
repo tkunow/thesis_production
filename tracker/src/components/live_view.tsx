@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import ViewElement from './Viewelement';
 import FrameCanvas from './Canvas';
 import Button from './Button';
+import type { LineConfig, RoiConfig, VideoConfig } from './types/video';
 
 interface StreamInfoBoxProps {
     name: string;
@@ -18,6 +19,35 @@ function StreamInfoBox({name, value} : StreamInfoBoxProps) {
 }
 
 export default function LiveView(){
+    const [videoConfig, setVideoConfig] = useState<VideoConfig | null>(null);
+    const [configError, setConfigError] = useState<string | null>(null);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        const loadConfig = async () => {
+            try {
+                const [lineResponse, roiResponse] = await Promise.all([
+                    fetch('/api/settings/triggerline', { signal: controller.signal }),
+                    fetch('/api/settings/roi', { signal: controller.signal }),
+                ]);
+                if (!lineResponse.ok) throw new Error(`HTTP ${lineResponse.status}`);
+                if (!roiResponse.ok) throw new Error(`HTTP ${roiResponse.status}`);
+                const [line, roiRect]: [LineConfig, RoiConfig] = await Promise.all([
+                    lineResponse.json(),
+                    roiResponse.json(),
+                ]);
+                if (!controller.signal.aborted) setVideoConfig({ line, roiRect });
+            } catch (error) {
+                if (!controller.signal.aborted) {
+                    console.error('Video-Konfiguration konnte nicht geladen werden', error);
+                    setConfigError('Linie und ROI konnten nicht geladen werden.');
+                }
+            }
+        };
+        loadConfig();
+        return () => controller.abort();
+    }, []);
+
     const [online, setOnline] = useState(false);
     const [showTrigger, setShowTrigger] = useState(false);
     const [showRoi, setShowRoi] = useState(false);
@@ -27,7 +57,7 @@ export default function LiveView(){
 
     const activateShowTrigger = async () => {
         try {
-            const response = await fetch('api/settings/triggerline/show', {method: 'POST'});
+            const response = await fetch('/api/settings/triggerline/show', {method: 'POST'});
             if(!response.ok) throw new Error(`HTTP ${response.status}`);
             const status = await response.json();
             setShowTrigger(status.enabled);
@@ -38,7 +68,8 @@ export default function LiveView(){
 
     const activateShowRoi = async () => {
         try {
-            const response = await fetch('api/settings/roi/show');
+            const response = await fetch('/api/settings/roi/show', { method: 'POST' });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const status = await response.json();
             setShowRoi(status.enabled);
         } catch (error) {
@@ -48,7 +79,7 @@ export default function LiveView(){
 
     const activateShowDebug = async () => {
         try {
-            const response = await fetch('api/settings/debug/show');
+            const response = await fetch('/api/settings/debug/show');
             const status = await response.json();
             setShowDebug(status.enabled);
         } catch (error) {
@@ -59,7 +90,7 @@ export default function LiveView(){
     useEffect(() => {
         const updateStatus = async () => {
             try {
-                const response = await fetch('api/status', {cache: 'no-store'});
+                const response = await fetch('/api/status', {cache: 'no-store'});
                 const status = await response.json();
                 setOnline(status.ready);
                 setCalibrationEnabled(status.calibration_enabled);
@@ -108,6 +139,12 @@ export default function LiveView(){
                 </li>
             </>
         }
-        viewElement={<FrameCanvas trigger={showTrigger} roi={showRoi} />}></ViewElement>
+        viewElement={configError ? <p role="alert">{configError}</p> : videoConfig ? (
+            <FrameCanvas
+                config={videoConfig}
+                visibility={{ trigger: showTrigger, roi: showRoi }}
+                edit={false}
+            />
+        ) : <p>Video-Konfiguration wird geladen …</p>}></ViewElement>
     )
 }

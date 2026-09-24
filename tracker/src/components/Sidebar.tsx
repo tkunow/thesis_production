@@ -13,9 +13,9 @@ export default function Sidebar({view, onViewChange}: SidebarProps) {
     return (
         <aside className="bg-slate-800 text-white h-full">
         <ul>
-            <SideElement icon={cameraIcon} text="Live View" onclick={() => onViewChange("live")} active={view == "live"}></SideElement>
-            <SideElement icon={settingsIcon} text="Konfiguration" onclick={() => onViewChange("configuration")} active={view == "configuration"}></SideElement>
-            <SideElement icon={saveIcon} text="Sicherheit" onclick={() => onViewChange("safety")} active={view == "safety"}></SideElement>
+            <SideElement icon={cameraIcon} text="Live View" onclick={() => onViewChange("live")} active={view === "live"}></SideElement>
+            <SideElement icon={settingsIcon} text="Konfiguration" onclick={() => onViewChange("configuration")} active={view === "configuration"}></SideElement>
+            <SideElement icon={saveIcon} text="Sicherheit" onclick={() => onViewChange("safety")} active={view === "safety"}></SideElement>
         </ul>
         </aside>
     )

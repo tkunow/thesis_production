@@ -1,21 +1,29 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { VideoConfig, OverlayVisibility, LineConfig, RoiConfig } from './types/video';
 
 const ENDPOINT_RADIUS = 10;
 const LINE_WIDTH = 4
 
-interface FrameCanvasProps {
-    trigger: boolean;
-    roi: boolean;
-}
+type CanvasPointerEvent = ReactPointerEvent<HTMLCanvasElement>;
 
-interface LineConfig {
-    line_start_x: number;
-    line_start_y: number;
-    line_end_x: number;
-    line_end_y: number;
-    id: number;
-    threshold: number;
-}
+type Endpoint = "start" | "end";
+
+type FrameCanvasProps = {
+    config: VideoConfig;
+    visibility: OverlayVisibility;
+} & (
+    | {
+        edit: true;
+        onChange: (config: VideoConfig) => void;
+    }
+    | {
+        edit: false;
+        onChange?: never;
+    }
+);
+
+
 
 function drawLine(context: CanvasRenderingContext2D, config: LineConfig) {
   context.beginPath();
@@ -26,25 +34,36 @@ function drawLine(context: CanvasRenderingContext2D, config: LineConfig) {
   context.stroke();
 }
 
-// function drawEndpointCircle(context: CanvasRenderingContext2D, canvas: HTMLCanvasElement, config: LineConfig, endpoint) {
-//   const rect = canvas.getBoundingClientRect();
-//   const x = endpoint === 'start' ? config.line_start_x : config.line_end_x;
-//   const y = endpoint === 'start' ? config.line_start_y : config.line_end_y;
+function drawRoi(context: CanvasRenderingContext2D, config: RoiConfig) {
+    context.strokeStyle = 'cyan';
+    context.lineWidth = LINE_WIDTH;
+    context.strokeRect(
+        config.roi_left_up_x,
+        config.roi_left_up_y,
+        config.roi_right_down_x - config.roi_left_up_x,
+        config.roi_right_down_y - config.roi_left_up_y,
+    );
+}
 
-//   // Die Ellipse gleicht die CSS-Skalierung aus und erscheint als 10-Pixel-Kreis.
-//   const radiusX = ENDPOINT_RADIUS * canvas.width / rect.width;
-//   const radiusY = ENDPOINT_RADIUS * canvas.height / rect.height;
+function drawEndpointCircle(context: CanvasRenderingContext2D, canvas: HTMLCanvasElement, config: LineConfig, endpoint: Endpoint) {
+  const rect = canvas.getBoundingClientRect();
+  const x = endpoint === 'start' ? config.line_start_x : config.line_end_x;
+  const y = endpoint === 'start' ? config.line_start_y : config.line_end_y;
 
-//   context.beginPath();
-//   context.ellipse(x, y, radiusX, radiusY, 0, 0, 2 * Math.PI);
-//   context.fillStyle = endpoint === 'start' ? 'blue' : 'red';
-//   context.fill();
-//   context.strokeStyle = 'white';
-//   context.lineWidth = 2;
-//   context.stroke();
-// }
+  // Die Ellipse gleicht die CSS-Skalierung aus und erscheint als 10-Pixel-Kreis.
+  const radiusX = ENDPOINT_RADIUS * canvas.width / rect.width;
+  const radiusY = ENDPOINT_RADIUS * canvas.height / rect.height;
 
-// function normalizeLineConfig(config) {
+  context.beginPath();
+  context.ellipse(x, y, radiusX, radiusY, 0, 0, 2 * Math.PI);
+  context.fillStyle = endpoint === 'start' ? 'blue' : 'red';
+  context.fill();
+  context.strokeStyle = 'white';
+  context.lineWidth = 2;
+  context.stroke();
+}
+
+// function normalizeLineConfig(config: LineConfig) {
 //   if (!config) return null;
 //   return {
 //     // ...config,
@@ -55,64 +74,48 @@ function drawLine(context: CanvasRenderingContext2D, config: LineConfig) {
 //   };
 // }
 
-// function getCanvasPosition(event, canvas) {
-//   const rect = canvas.getBoundingClientRect();
-//   return {
-//     x: (event.clientX - rect.left) * canvas.width / rect.width,
-//     y: (event.clientY - rect.top) * canvas.height / rect.height,
-//   };
-// }
+function getCanvasPosition(event: CanvasPointerEvent, canvas: HTMLCanvasElement) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (event.clientX - rect.left) * canvas.width / rect.width,
+    y: (event.clientY - rect.top) * canvas.height / rect.height,
+  };
+}
 
-// function findNearbyEndpoint(event, canvas, config) {
-//   const rect = canvas.getBoundingClientRect();
-//   const scaleX = rect.width / canvas.width;
-//   const scaleY = rect.height / canvas.height;
-//   const mouseX = event.clientX - rect.left;
-//   const mouseY = event.clientY - rect.top;
-//   const startDistance = Math.hypot(
-//     mouseX - config.line_start_x * scaleX,
-//     mouseY - config.line_start_y * scaleY,
-//   );
-//   const endDistance = Math.hypot(
-//     mouseX - config.line_end_x * scaleX,
-//     mouseY - config.line_end_y * scaleY,
-//   );
+function findNearbyEndpoint(event: CanvasPointerEvent, canvas: HTMLCanvasElement, config: LineConfig) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = rect.width / canvas.width;
+  const scaleY = rect.height / canvas.height;
+  const mouseX = event.clientX - rect.left;
+  const mouseY = event.clientY - rect.top;
+  const startDistance = Math.hypot(
+    mouseX - config.line_start_x * scaleX,
+    mouseY - config.line_start_y * scaleY,
+  );
+  const endDistance = Math.hypot(
+    mouseX - config.line_end_x * scaleX,
+    mouseY - config.line_end_y * scaleY,
+  );
 
-//   if (startDistance <= ENDPOINT_RADIUS) return 'start';
-//   if (endDistance <= ENDPOINT_RADIUS) return 'end';
-//   return null;
-// }
+  if (startDistance <= ENDPOINT_RADIUS) return 'start';
+  if (endDistance <= ENDPOINT_RADIUS) return 'end';
+  return null;
+}
 
 
-export default function FrameCanvas({trigger, roi} : FrameCanvasProps) {
-    const [line, setLine] = useState<LineConfig | null>(null)
+export default function FrameCanvas(props: FrameCanvasProps) {
+    const nearbyPointRef = useRef<Endpoint | null>(null);
+    const draggedPointRef = useRef<Endpoint | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
-    const overlayRef = useRef<{
-        trigger: boolean;
-        line: LineConfig | null;
-    }>({ trigger, line });
+    const overlayRef = useRef(props);
 
     useEffect(() => {
-        overlayRef.current = {trigger, line};
-    }, [trigger, line]);
-
-    useEffect(() => {
-        if (!trigger) return;
-
-        const getLineConfig = async () => {
-            try {
-                const response = await fetch('api/settings/triggerline', {method: 'GET'});
-                if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-                const result = await response.json();
-                setLine(result);
-            } catch (error) {
-                console.error('Trigger Linie konnte nicht geladen werden', error);
-            }
+        overlayRef.current = props;
+        if (!props.edit || !props.visibility.trigger) {
+            draggedPointRef.current = null;
+            nearbyPointRef.current = null;
         }
-        getLineConfig();
-
-    }, [trigger]);
+    }, [props]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -139,6 +142,11 @@ export default function FrameCanvas({trigger, roi} : FrameCanvasProps) {
                     pendingFrame = null;
                     const bitmap = await createImageBitmap(frame);
 
+                    if (!active) {
+                        bitmap.close();
+                        return;
+                    }
+
                     if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
                         canvas.width = bitmap.width;
                         canvas.height = bitmap.height;
@@ -147,10 +155,16 @@ export default function FrameCanvas({trigger, roi} : FrameCanvasProps) {
                     context.drawImage(bitmap, 0, 0);
                     bitmap.close();
 
-                    // Draw TriggerLine on canvas
-                    const currentOverlayLine = overlayRef.current
-                    if (currentOverlayLine.trigger && currentOverlayLine.line != null)
-                        drawLine(context, currentOverlayLine.line);
+                    const overlay = overlayRef.current;
+                    if (overlay.visibility.roi) {
+                        drawRoi(context, overlay.config.roiRect);
+                    }
+                    if (overlay.visibility.trigger) {
+                        drawLine(context, overlay.config.line);
+                        if (overlay.edit && nearbyPointRef.current) {
+                            drawEndpointCircle(context, canvas, overlay.config.line, nearbyPointRef.current);
+                        }
+                    }
                 }
             } finally {
                 drawing = false;
@@ -159,6 +173,7 @@ export default function FrameCanvas({trigger, roi} : FrameCanvasProps) {
 
 
         socket.onmessage = (event) => {
+            if (!active || !(event.data instanceof Blob)) return;
             pendingFrame = event.data;
             drawLatestFrame().catch((error) => {
                 drawing = false;
@@ -173,11 +188,72 @@ export default function FrameCanvas({trigger, roi} : FrameCanvasProps) {
         };
     }, []);
 
+    const handlePointerDown = (event: CanvasPointerEvent) => {
+        if (!props.edit || !props.visibility.trigger || event.button !== 0) return;
+        const line = props.config.line;
+
+        const canvas = event.currentTarget;
+
+        const endpoint = findNearbyEndpoint(event, canvas, line);
+        if (!endpoint) return;
+
+        draggedPointRef.current = endpoint;
+        nearbyPointRef.current = endpoint;
+        event.currentTarget.setPointerCapture(event.pointerId);
+    };
+
+    const handlePointerMove = (event: CanvasPointerEvent) => {
+        if (!props.edit || !props.visibility.trigger) return;
+        const line = props.config.line;
+
+        const canvas = event.currentTarget;
+
+        const draggedPoint = draggedPointRef.current;
+
+        if (draggedPoint) {
+            const position = getCanvasPosition(event, canvas);
+            const x = Math.round(Math.max(0, Math.min(position.x, canvas.width)));
+            const y = Math.round(Math.max(0, Math.min(position.y, canvas.height)));
+
+            props.onChange({
+                ...props.config,
+                line: {
+                    ...line,
+                    [`line_${draggedPoint}_x`]: x,
+                    [`line_${draggedPoint}_y`]: y,
+                },
+            });
+            nearbyPointRef.current = draggedPoint;
+            return;
+        }
+
+        nearbyPointRef.current = findNearbyEndpoint(event, canvas, line);
+    };
+
+    const stopDragging = (event: CanvasPointerEvent) => {
+        draggedPointRef.current = null;
+
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+    };
+
     return (
         <canvas
         ref={canvasRef}
         className="aspect-video h-auto w-full touch-none object-contain"
         aria-label="Bearbeiteter Kamera-Livestream"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={stopDragging}
+        onPointerCancel={stopDragging}
+        onLostPointerCapture={() => {
+            draggedPointRef.current = null;
+            nearbyPointRef.current = null;
+        }}
+        onPointerLeave={() => {
+            if (!draggedPointRef.current) nearbyPointRef.current = null;
+        }}
         />
     );
 }

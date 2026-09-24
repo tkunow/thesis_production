@@ -86,7 +86,7 @@ class EventReader:
                     SELECT s.source, s.backup_path, s.photo_path, s.loglevel, s.log_path, s.trigger_line, s.trigger_active, s.roi, s.roi_active,
                     	m.id AS model_id, m.name AS model_name, m.path AS model_path,
                     	t.id AS tracker_id, t.name AS tracker_name, t.path AS tracker_path,
-                    	tg.id AS trigger_id, tg.line_start_x, tg.line_start_y, tg.line_end_x, tg.line_end_y,
+                    	tg.id AS trigger_id, tg.line_start_x, tg.line_start_y, tg.line_end_x, tg.line_end_y, tg.threshold,
                     	r.id AS roi_id, r.roi_left_up_x, r.roi_left_up_y, r.roi_right_down_x, r.roi_right_down_y
                     FROM settings AS s
                     LEFT JOIN model AS m on m.id == s.current_model
@@ -102,6 +102,8 @@ class EventReader:
                     "photo_path": setting["photo_path"],
                     "loglevel": setting["loglevel"],
                     "log_path": setting["log_path"],
+                    "trigger_active": setting["trigger_active"],
+                    "roi_active": setting["roi_active"],
                     "current_model": {
                         "id": setting["model_id"],
                         "name": setting["model_name"],
@@ -117,7 +119,8 @@ class EventReader:
                         "line_start_x": setting["line_start_x"],
                         "line_start_y": setting["line_start_y"],
                         "line_end_x": setting["line_end_x"],
-                        "line_end_y": setting["line_end_y"]
+                        "line_end_y": setting["line_end_y"],
+                        "threshold": setting["threshold"]
                     },
                     "roi": {
                         "id": setting["roi_id"],

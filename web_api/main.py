@@ -82,6 +82,8 @@ class Settings(BaseModel):
     backup_path: str
     photo_path: str
     loglevel: int
+    trigger_active: int
+    roi_active: int
     current_model: DetectionModel
     current_tracker: TrackingModel
     trigger: TriggerLine

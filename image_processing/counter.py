@@ -31,7 +31,7 @@ class VehicleCounter(BaseSolution):
                  recording_enable: bool = True,
                  on_vehicle_save: Callable[[int, str, float], int | None] | None = None,
                  on_vehicle_link: Callable[[int, int], int | None] | None = None,
-                 on_vehicle_record: Callable[[str], int | None] | None = None,
+                 on_vehicle_record: Callable[[str, str], int | None] | None = None,
                  **kwargs: Any
                  ) -> None:
         super().__init__(**kwargs)
@@ -136,11 +136,12 @@ class VehicleCounter(BaseSolution):
 
                             self.obj_tracker[track_id]["counter"] = True
                             if self.recording_enabled:
-                                filename = Path(self.recording_dir) / (f"{datetime.now():%Y-%m-%d_%H-%M-%S_%f}_{track_id}.png")
+                                date = f"{datetime.now():%Y-%m-%d_%H-%M-%S_%f}"
+                                filename = Path(self.recording_dir) / (f"{date}_{track_id}.png")
                                 if cv2.imwrite(str(filename), im0):
                                     LOGGER.info("Fahrzeug aufgenommen: %s", filename)
                                     if self.on_vehicle_record:
-                                        event_photo_id = self.on_vehicle_record(str(filename))
+                                        event_photo_id = self.on_vehicle_record(str(filename), date)
                                         if event_photo_id is None:
                                             LOGGER.error("Fehler beim anlegen des speicherpfades in Datenbank %s", filename)
                                         elif self.on_vehicle_link:

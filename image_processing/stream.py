@@ -92,9 +92,9 @@ class StreamView:
             LOGGER.exception("Fahrzeugereignis konnte nicht gespeichert werden")
             return None
 
-    def _record_photo(self, photo_path: str) -> int | None:
+    def _record_photo(self, photo_path: str, date: str) -> int | None:
         try:
-            return self.event_writer.record_photo(photo_path)
+            return self.event_writer.record_photo(photo_path, date)
         except Exception:
             LOGGER.exception("Frame konnte nicht gespeichert werden")
             return None

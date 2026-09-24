@@ -6,6 +6,7 @@ import './index.css';
 // import Overview from './components/Overview.js';
 import LiveView from './components/live_view';
 import SavetyView from './components/savety_view';
+import ConfigurationView from './components/configuration_view';
 
 import Sidebar from './components/Sidebar';
 import type { ViewOption } from './components/Sidebar';
@@ -187,7 +188,7 @@ function handleViewChange(view: ViewOption) {
     if (view == "live")
       return <LiveView />
     else if (view == "configuration")
-      return <p>Configuration</p>
+      return <ConfigurationView />
     else if (view == "safety")
       return <SavetyView />
 }

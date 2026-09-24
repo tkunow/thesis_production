@@ -12,9 +12,6 @@ function MaintenanceView(){
     const [option, setOption] = useState<MainenanceOptions>("restart")
 
     return (
-        // Neustart
-        // Sicherung, Wiederherstellung
-        // Protokoll
         <>
             <ViewNav elements={[
                 {id:"restart", content:(<Button onClick={() => setOption("restart")}>Neustart</Button>)},

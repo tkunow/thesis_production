@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from stream import StreamView
 from persistence import EventReader
+from custom_types import Line, Point
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
 LOGGER = logging.getLogger("web-api")
@@ -179,7 +180,6 @@ async def lifespan(_: FastAPI):
         calibration_file=Path(__file__).parent / "matrix" / "camera_calibration.npz",
         jpeg_quality=int(os.getenv("JPEG_QUALITY", "80")),
         output_fps=float(os.getenv("OUTPUT_FPS", "15")),
-        tracking_fps=float(os.getenv("TRACKING_FPS", "3")),
         reconnect_delay=float(os.getenv("RECONNECT_DELAY", "3")),
         database_path=database_path,
     )
@@ -196,6 +196,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Tracker Stream API", lifespan=lifespan)
 
+# TODO: übermittel Stream information
 @app.get("/api/status", response_model=ControllerStatus)
 async def status() -> ControllerStatus:
     age = time.time() - frames.updated_at if frames.updated_at else None
@@ -231,6 +232,8 @@ async def get_current_vehicle() -> list[VehicleEvent]:
 async def get_specific_vehicles(vehicle_id: int) -> VehicleEvent:
     return await asyncio.to_thread(event_reader.get_specific_vehicles, vehicle_id)
 
+# TODO: api/restart Restart the container
+
 @app.get("/api/settings", response_model=Settings)
 async def get_settings() -> Settings:
     return await asyncio.to_thread(event_reader.get_settings)
@@ -244,11 +247,22 @@ async def update_triggerline(config: LineConfig) -> TriggerLine:
     if stream_view is None:
         raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
 
-    LOGGER.info("Line config: %s", config.model_dump())
+    trigger = config.model_dump()
+
+    LOGGER.info("Line config: %s", trigger)
+
+    stream_view.vehicle_counter.set_trigger_line(
+        Line(
+            Point(trigger["line_start_x"], trigger["line_start_y"]),
+            Point(trigger["line_end_x"], trigger["line_end_y"])
+        )
+    )
+
     return await asyncio.to_thread(
         stream_view.event_writer.save_triggerline,
-        config.model_dump(),
+        trigger,
     )
+# TODO: route "api/settings/triggerline/show" um den Trigger in LiveView zu zeigen
 
 @app.get("/api/settings/roi", response_model=Roi)
 async def get_roi() -> Roi:
@@ -264,6 +278,10 @@ async def update_roi(config: RoiConfig) -> Roi:
         stream_view.event_writer.save_roi,
         config.model_dump(),
     )
+# TODO: route "api/settings/roi/show" um die Roi in LiveView zu zeigen
+
+# TODO: route "api/settings/debug/show" um plot_im in LiveView zu zeigen
+# TODO: route "api/settings/debug" debug info für tracking
 
 @app.get("/api/settings/model", response_model=list[DetectionModel])
 async def get_models() -> list[DetectionModel]:
@@ -318,7 +336,22 @@ async def reset() -> Response:
 
 # TODO: Make Backup
 @app.post("/api/settings/backup", status_code=201, response_model=StatusConfig)
-async def backup() -> StatusConfig:
+async def do_backup() -> StatusConfig:
+    return StatusConfig(status="ok", msg="function not implemented")
+
+# TODO: Get Backups
+# dieser Form
+#  [
+#    { "id": 1, "date": "2026.09.23.10.30.00", "path": "backup/test.json" },
+#    { "id": 2, "date": "2026.09.23.11.00.00", "path": "backup/test2.json" }
+#  ]
+@app.get("/api/settings/backup", response_model=StatusConfig)
+async def show_backups() -> StatusConfig:
+    return StatusConfig(status="ok", msg="function not implemented")
+
+# TODO: Wende Backup an
+@app.post("/api/settings/backup/{backup_id}", response_model=StatusConfig)
+async def try_backups(backup_id: int) -> StatusConfig:
     return StatusConfig(status="ok", msg="function not implemented")
 
 # TODO: Set current Loglevel

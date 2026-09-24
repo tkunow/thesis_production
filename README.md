@@ -5,6 +5,13 @@ Stream (z. B. RTSP) und legt immer nur das neueste JPEG im Arbeitsspeicher ab.
 Die API sendet die Frames per WebSocket an das Canvas im React-Frontend und liefert
 außerdem den React-Build aus.
 
+Das Tracking verarbeitet ohne FPS-Limit immer den neuesten verfügbaren Frame.
+Währenddessen eintreffende Frames ersetzen den wartenden Frame, sodass keine
+Warteschlange entsteht. `OUTPUT_FPS` begrenzt nur die Vorschau ohne Tracking.
+Die tatsächlich erreichten Tracking-FPS werden über Messfenster von mindestens
+einer Sekunde berechnet und als `Tracking-FPS` im Log ausgegeben; die Messung
+schließt Wartezeit auf Kameraframes sowie JPEG-Ausgabe ein.
+
 ## Start
 
 Eine `.env` im Verzeichnis `production` anlegen:
@@ -13,7 +20,6 @@ Eine `.env` im Verzeichnis `production` anlegen:
 SOURCE_URL=rtsp://user:password@camera:554/stream
 JPEG_QUALITY=80
 OUTPUT_FPS=15
-TRACKING_FPS=3
 TRACKER_CONFIG=bytetrack.yaml
 MIN_TRACK_OBSERVATIONS=1
 DISTANCE_WRITE_INTERVAL=1

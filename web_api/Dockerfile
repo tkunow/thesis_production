@@ -5,6 +5,7 @@ RUN npm ci
 COPY tracker/public ./public
 COPY tracker/src ./src
 COPY tracker/tailwind.config.js ./tailwind.config.js
+COPY tracker/tsconfig.json ./tsconfig.json
 RUN npm run build
 
 FROM python:3.12-slim

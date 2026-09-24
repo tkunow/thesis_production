@@ -1,18 +1,32 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-// const ENDPOINT_RADIUS = 10;
-// const LINE_WIDTH = 4
+const ENDPOINT_RADIUS = 10;
+const LINE_WIDTH = 4
 
-// function drawLine(context, config) {
-//   context.beginPath();
-//   context.moveTo(config.line_start_x, config.line_start_y);
-//   context.lineTo(config.line_end_x, config.line_end_y);
-//   context.lineWidth = LINE_WIDTH;
-//   context.strokeStyle = 'green';
-//   context.stroke();
-// }
+interface FrameCanvasProps {
+    trigger: boolean;
+    roi: boolean;
+}
 
-// function drawEndpointCircle(context, canvas, config, endpoint) {
+interface LineConfig {
+    line_start_x: number;
+    line_start_y: number;
+    line_end_x: number;
+    line_end_y: number;
+    id: number;
+    threshold: number;
+}
+
+function drawLine(context: CanvasRenderingContext2D, config: LineConfig) {
+  context.beginPath();
+  context.moveTo(config.line_start_x, config.line_start_y);
+  context.lineTo(config.line_end_x, config.line_end_y);
+  context.lineWidth = LINE_WIDTH;
+  context.strokeStyle = 'green';
+  context.stroke();
+}
+
+// function drawEndpointCircle(context: CanvasRenderingContext2D, canvas: HTMLCanvasElement, config: LineConfig, endpoint) {
 //   const rect = canvas.getBoundingClientRect();
 //   const x = endpoint === 'start' ? config.line_start_x : config.line_end_x;
 //   const y = endpoint === 'start' ? config.line_start_y : config.line_end_y;
@@ -69,8 +83,36 @@ import { useEffect, useRef } from 'react';
 //   return null;
 // }
 
-export default function FrameCanvas() {
+
+export default function FrameCanvas({trigger, roi} : FrameCanvasProps) {
+    const [line, setLine] = useState<LineConfig | null>(null)
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const overlayRef = useRef<{
+        trigger: boolean;
+        line: LineConfig | null;
+    }>({ trigger, line });
+
+    useEffect(() => {
+        overlayRef.current = {trigger, line};
+    }, [trigger, line]);
+
+    useEffect(() => {
+        if (!trigger) return;
+
+        const getLineConfig = async () => {
+            try {
+                const response = await fetch('api/settings/triggerline', {method: 'GET'});
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+                const result = await response.json();
+                setLine(result);
+            } catch (error) {
+                console.error('Trigger Linie konnte nicht geladen werden', error);
+            }
+        }
+        getLineConfig();
+
+    }, [trigger]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -104,6 +146,11 @@ export default function FrameCanvas() {
 
                     context.drawImage(bitmap, 0, 0);
                     bitmap.close();
+
+                    // Draw TriggerLine on canvas
+                    const currentOverlayLine = overlayRef.current
+                    if (currentOverlayLine.trigger && currentOverlayLine.line != null)
+                        drawLine(context, currentOverlayLine.line);
                 }
             } finally {
                 drawing = false;

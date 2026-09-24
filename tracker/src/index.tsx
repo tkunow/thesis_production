@@ -185,11 +185,11 @@ export default function App() {
 }
 
 function handleViewChange(view: ViewOption) {
-    if (view == "live")
+    if (view === "live")
       return <LiveView />
-    else if (view == "configuration")
+    else if (view === "configuration")
       return <ConfigurationView />
-    else if (view == "safety")
+    else if (view === "safety")
       return <SavetyView />
 }
 

@@ -192,16 +192,16 @@ export default function SavetyView() {
 }
 
 function handleViewChange(view: SavetyViewOptions){
-    if (view == "maintenance")
+    if (view === "maintenance")
         return <MaintenanceView />
-    else if (view == "savety")
+    else if (view === "savety")
         return <SaveView />
 }
 function handleNavChange(nav: MainenanceOptions){
-    if (nav == "restart")
+    if (nav === "restart")
         return <RestartView />
-    else if (nav == "backup")
+    else if (nav === "backup")
         return <BackupView />
-    else if (nav == "protocol")
+    else if (nav === "protocol")
         return <ProtocolView />
 }

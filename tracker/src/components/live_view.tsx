@@ -27,7 +27,8 @@ export default function LiveView(){
 
     const activateShowTrigger = async () => {
         try {
-            const response = await fetch('api/settings/triggerline/show');
+            const response = await fetch('api/settings/triggerline/show', {method: 'POST'});
+            if(!response.ok) throw new Error(`HTTP ${response.status}`);
             const status = await response.json();
             setShowTrigger(status.enabled);
         } catch (error) {
@@ -63,6 +64,8 @@ export default function LiveView(){
                 setOnline(status.ready);
                 setCalibrationEnabled(status.calibration_enabled);
                 setRecordingEnabled(status.recording_enabled);
+                setShowTrigger(status.show_trigger);
+                setShowRoi(status.show_roi);
             } catch {
                 setOnline(false);
             }
@@ -105,6 +108,6 @@ export default function LiveView(){
                 </li>
             </>
         }
-        viewElement={<FrameCanvas />}></ViewElement>
+        viewElement={<FrameCanvas trigger={showTrigger} roi={showRoi} />}></ViewElement>
     )
 }

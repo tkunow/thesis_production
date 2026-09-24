@@ -1,22 +1,9 @@
 import { useState, useEffect } from 'react';
 
-import ViewElement from './Viewelement';
 import FrameCanvas from './Canvas';
 import Button from './Button';
 import type { LineConfig, RoiConfig, VideoConfig } from './types/video';
-
-interface StreamInfoBoxProps {
-    name: string;
-    value: string | number | boolean;
-}
-
-function StreamInfoBox({name, value} : StreamInfoBoxProps) {
-    return (
-        <p>
-            {name}: {value}
-        </p>
-    )
-}
+import Overview from './Overview';
 
 export default function LiveView(){
     const [videoConfig, setVideoConfig] = useState<VideoConfig | null>(null);
@@ -109,42 +96,39 @@ export default function LiveView(){
     }, []);
 
     return (
-        <ViewElement barElement={
-            <>
-                <li className='flex items-center gap-2 mb-5'>
-                    <span className={`h-2.5 w-2.5 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-                    {online ? 'Live' : 'Warte aus Stream'}
-                </li>
-                <li className='mb-5'>
-                    <h2>Stream Information</h2>
-                    <StreamInfoBox name='Auflösung' value='(640x320)'></StreamInfoBox>
-                    <StreamInfoBox name='FPS' value={10}></StreamInfoBox>
-                    <StreamInfoBox name='Kalibrierung' value={calibrationEnabled ? "aktiviert" : "deaktiviert"}></StreamInfoBox>
-                    <StreamInfoBox name='Aufnahme' value={recordingEnabled ? "aktiviert" : "deaktiviert"}></StreamInfoBox>
-                </li>
-                <li className='mb-5'>
+        <>
+            <div className='bg-slate-700 flex w-full text-white px-2 py-3'>
+                <div className='flex mx-1 my-auto'>
+                    <p className='mx-2'>FPS: 10</p>
+                    <p className='mx-2'>Auflösung (640x320)</p>
+                </div>
+                <div className='flex mx-auto'>
                     <Button onClick={activateShowTrigger} disabled={!online}>
                         Zeige Trigger {showTrigger ? 'ausschalten' : 'einschalten'}
                     </Button>
-                </li>
-                <li className='mb-5'>
                     <Button onClick={activateShowRoi} disabled={!online}>
-                        Zeige Roi {showRoi ? 'ausschalten' : 'einschalten'}
+                        Zeige Roi {showTrigger ? 'ausschalten' : 'einschalten'}
                     </Button>
-                </li>
-                <li className='mb-5'>
                     <Button onClick={activateShowDebug} disabled={!online}>
-                        Zeige Debug {showDebug ? 'ausschalten' : 'einschalten'}
+                        Zeige Debug {showTrigger ? 'ausschalten' : 'einschalten'}
                     </Button>
-                </li>
-            </>
-        }
-        viewElement={configError ? <p role="alert">{configError}</p> : videoConfig ? (
-            <FrameCanvas
-                config={videoConfig}
-                visibility={{ trigger: showTrigger, roi: showRoi }}
-                edit={false}
-            />
-        ) : <p>Video-Konfiguration wird geladen …</p>}></ViewElement>
+                </div>
+                <div className='ml-auto my-auto'>
+                    <span className={`h-2.5 w-2.5 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                    {online ? 'Live' : 'Warte aus Stream'}
+                </div>
+            </div>
+            <div>
+                {configError ? <p role="alert">{configError}</p> : videoConfig ? (
+                    <FrameCanvas
+                        config={videoConfig}
+                        visibility={{ trigger: showTrigger, roi: showRoi }}
+                        edit={false}
+                    />) : <p>Video-Konfiguration wird geladen …</p>}
+            </div>
+            <div>
+                <Overview />
+            </div>
+        </>
     )
 }

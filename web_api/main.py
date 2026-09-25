@@ -230,9 +230,22 @@ async def get_vehicles(pageSize=25, startIndex=0) -> list[VehicleEvent]:
 async def get_vehicle_count() -> VehicleCount:
     return await asyncio.to_thread(event_reader.get_vehicle_count)
 
+# TODO: improve exception handling with None type
 @app.get("/api/vehicles/{vehicle_id}", response_model=VehicleEvent)
 async def get_specific_vehicles(vehicle_id: int) -> VehicleEvent:
     return await asyncio.to_thread(event_reader.get_specific_vehicles, vehicle_id)
+
+@app.get("/api/vehicles/{vehicle_id}/image")
+async def get_vehicle_image(vehicle_id: int) -> FileResponse:
+    vehicle = await asyncio.to_thread(event_reader.get_specific_vehicles, vehicle_id) 
+    if vehicle is None:
+        raise HTTPException(status_code=404, detail="Fahrzeug nicht gefunden")
+
+    image_path = Path(vehicle["path"])
+    if not await asyncio.to_thread(image_path.is_file):
+        raise HTTPException(status_code=404, detail="Bilddatei nicht gefunden")
+
+    return FileResponse(image_path, media_type="image/png")
 
 # TODO: api/restart Restart the container
 

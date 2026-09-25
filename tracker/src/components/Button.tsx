@@ -12,7 +12,7 @@ export default function Button({children, onClick, disabled = false}: ButtonProp
             type="button"
             onClick={onClick}
             disabled={disabled}
-            className={`rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400`}
+            className={`rounded-lg bg-slate-300 mx-2 px-4 py-2 transition-colors hover:bg-slate-400 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-700`}
         >
             {children}
         </button>

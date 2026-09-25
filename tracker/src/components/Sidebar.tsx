@@ -11,7 +11,7 @@ interface SidebarProps {
 
 export default function Sidebar({view, onViewChange}: SidebarProps) {
     return (
-        <aside className="bg-slate-800 text-white h-full">
+        <aside className="bg-slate-300 h-full">
         <ul>
             <SideElement icon={cameraIcon} text="Live View" onclick={() => onViewChange("live")} active={view === "live"}></SideElement>
             <SideElement icon={settingsIcon} text="Konfiguration" onclick={() => onViewChange("configuration")} active={view === "configuration"}></SideElement>
@@ -30,7 +30,7 @@ interface SideElemetProps {
 
 function SideElement({icon, text, onclick, active = false}: SideElemetProps){
     return (
-        <li onClick={onclick} className={`gap-2 p-4 cursor-pointer ${active ? "bg-cyan-600" : "bg-slate-800 hover:bg-slate-700"}`}>
+        <li onClick={onclick} className={`gap-2 p-4 cursor-pointer ${active ? "bg-cyan-600" : "bg-slate-300 hover:bg-slate-400"}`}>
             <img src={icon} alt={text} className="m-auto"/>
             <p className="text-center">{text}</p>
         </li>

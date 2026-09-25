@@ -48,7 +48,7 @@ class EventReader:
             ).fetchall()
             return (list([dict(row) for row in rows]))
 
-    def get_specific_vehicles(self, vehicle_id: int) -> dict[str, int]:
+    def get_specific_vehicles(self, vehicle_id: int) -> dict[str, int] | None:
         with self._connect() as connection:
             row = connection.execute(
                 """
@@ -57,7 +57,7 @@ class EventReader:
                     WHERE id == ?
                 """, (vehicle_id,)
             ).fetchone()
-            return dict(row)
+            return dict(row) if row is not None else None
 
     def get_backup(self) -> list[dict[str, str | int]]:
         with self._connect() as connection:

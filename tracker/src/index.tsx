@@ -12,11 +12,11 @@ export default function App() {
   const [view, setView] = useState<ViewOption>("live");
 
   return (
-    <main className="flex min-h-screen">
-        <section className="flex-none">
+    <main className="flex h-dvh overflow-hidden text-lg">
+        <section className="flex-none overflow-y-auto">
           <Sidebar view={view} onViewChange={setView} ></Sidebar>
         </section>
-        <section className="flex-1">
+        <section className={`min-h-0 min-w-0 flex-1 ${view === "live" ? "overflow-hidden" : "overflow-y-auto"}`}>
           {handleViewChange(view)}
         </section>
     </main>

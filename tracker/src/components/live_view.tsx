@@ -3,7 +3,6 @@ import { useState, useEffect } from 'react';
 import FrameCanvas from './Canvas';
 import Button from './Button';
 import type { LineConfig, RoiConfig, VideoConfig } from './types/video';
-import Overview from './Overview';
 
 interface StatProps{
     label: string;

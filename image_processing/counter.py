@@ -119,7 +119,7 @@ class VehicleCounter(BaseSolution):
                 LOGGER.info("Neues Fahrzeug erkannt %s", track_id)
                 self.obj_tracker[track_id] = {
                     "distance": pixels_distance,
-                    "counter": False
+                    "counter": False,
                 }
             else:
                 if self.obj_tracker[track_id]["counter"]:

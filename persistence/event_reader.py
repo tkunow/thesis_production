@@ -36,23 +36,13 @@ class EventReader:
             row = connection.execute("SELECT total, today, week FROM vehicle_count").fetchone()
             return {key: int(row[key] or 0) for key in ("total", "today", "week")}
 
-    def get_recent_vehicle_events(self, limit: int = 50) -> list[dict]:
-        safe_limit = max(1, min(limit, 500))
-        with self._connect() as connection:
-            rows = connection.execute(
-                """SELECT id, detected_at, session_id, track_id, vehicle_class, confidence
-                   FROM vehicle_events ORDER BY detected_at DESC LIMIT ?""",
-                (safe_limit,),
-            ).fetchall()
-            return [dict(row) for row in rows]
-
     def get_vehicles(self, limit: int, index: int) -> list[dict[str, Any]]:
         with self._connect() as connection:
             rows = connection.execute(
                 """
-                    SELECT * 
-                    FROM vehicle_events
-                    LIMIT ? 
+                    SELECT *
+                    FROM vehicle_tracker
+                    LIMIT ?
                     OFFSET ?
                 """, (limit, index)
             ).fetchall()
@@ -63,7 +53,7 @@ class EventReader:
             row = connection.execute(
                 """
                     SELECT * 
-                    FROM vehicle_events
+                    FROM vehicle_tracker
                     WHERE id == ?
                 """, (vehicle_id,)
             ).fetchone()

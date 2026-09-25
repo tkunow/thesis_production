@@ -48,12 +48,11 @@ class RoiConfig(BaseModel):
     roi_right_down_y: int
 
 class VehicleEvent(BaseModel):
-      id: int
-      detected_at: str
-      session_id: str
-      track_id: int
-      vehicle_class: str
-      confidence: float
+    id: int
+    detected_at: str
+    vehicle_class: str
+    confidence: float
+    path: str
 
 class VehicleCount(BaseModel):
     total: int
@@ -230,11 +229,6 @@ async def get_vehicles(pageSize=25, startIndex=0) -> list[VehicleEvent]:
 @app.get("/api/vehicles/count", response_model=VehicleCount)
 async def get_vehicle_count() -> VehicleCount:
     return await asyncio.to_thread(event_reader.get_vehicle_count)
-
-# TODO: Send the current vehicle in the frame
-@app.get("/api/vehicles/current", response_model=list[VehicleEvent])
-async def get_current_vehicle() -> list[VehicleEvent]:
-    return []
 
 @app.get("/api/vehicles/{vehicle_id}", response_model=VehicleEvent)
 async def get_specific_vehicles(vehicle_id: int) -> VehicleEvent:

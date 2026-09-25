@@ -75,6 +75,12 @@ SELECT
     SUM(CASE WHEN date(detected_at, 'localtime') >=
                   date('now', 'localtime', 'weekday 0', '-6 days') THEN 1 ELSE 0 END) AS week
 FROM vehicle_events;
+DROP VIEW IF EXISTS vehicle_tracker;
+CREATE VIEW  vehicle_tracker AS
+SELECT v.id, v.detected_at, v.vehicle_class, v.confidence, p.path FROM vehicle_events AS v
+LEFT JOIN photo_vehicle_events AS pve ON pve.vehicle_event_id == v.id
+LEFT JOIN photo AS p ON p.id == pve.photo_id
+ORDER BY v.detected_at DESC;
 INSERT OR REPLACE INTO model (id, name, path) 
 VALUES 
     (1, "yolo26n_ncnn", "models/yolo26n_ncnn_model"), 

@@ -12,11 +12,13 @@ import numpy as np
 
 from counter import VehicleCounter
 from persistence import EventWriter, EventReader
-from custom_types import Line, Point
+from custom_types import Line, Point, Rectangle
+from preprocessing import FrameProcessing
+from model import PrepareModel
 
 LOGGER = logging.getLogger("image-processing")
-#IMGSZ = (384,640)
-IMGSZ = (192, 320)
+IMGSZ = (384,640)
+#IMGSZ = (192, 320)
 BASE_DIR = Path(__file__).resolve().parent
 
 
@@ -58,9 +60,15 @@ class StreamView:
         self.event_writer.start()
 
         trigger = self._event_reader.get_trigger()
+        roi = self._event_reader.get_roi()
+
+        self.model = PrepareModel(
+            name=resolve_asset_path(self._event_reader.get_current_model()["name"]),
+            path=resolve_asset_path(self._event_reader.get_current_model()["path"]),
+        )
 
         self.vehicle_counter = VehicleCounter(
-            model=resolve_asset_path(self._event_reader.get_current_model()["path"]),
+            model=self.model.get_model(),
             tracker=resolve_asset_path(self._event_reader.get_current_tracker()["path"]),
             show=False,
             imgsz=IMGSZ,
@@ -81,6 +89,11 @@ class StreamView:
         self._map_x = None
         self._map_y = None
         self._map_size: tuple[int, int] | None = None
+
+        self.frame_processing = FrameProcessing(
+            imgsz=IMGSZ,
+            roi = Rectangle(Point(roi["roi_left_up_x"], roi["roi_left_up_y"]), Point(roi["roi_right_down_x"], roi["roi_right_down_y"]))
+        )
 
     def _save_vehicle(self, track_id: int, vehicle_class: str, confidence: float) -> int | None:
         try:
@@ -193,7 +206,8 @@ class StreamView:
 
                     # detection and tracking in seperate thread to not clog up stream
                     with self._tracking_condition:
-                        self._tracking_frame = frame
+                        self._tracking_frame = self.frame_processing.process(frame)
+                        # self._tracking_frame = frame
                         self._tracking_condition.notify()
 
             except RuntimeError as error:

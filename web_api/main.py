@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from stream import StreamView
 from persistence import EventReader
-from custom_types import Line, Point
+from custom_types import Line, Point, Rectangle
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
 LOGGER = logging.getLogger("web-api")
@@ -294,11 +294,20 @@ async def get_roi() -> Roi:
 async def update_roi(config: RoiConfig) -> Roi:
     if stream_view is None:
         raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
+    roi = config.model_dump()
 
-    LOGGER.info("Roi config: %s", config.model_dump())
+    LOGGER.info("Roi config: %s", roi)
+
+    stream_view.frame_processing.set_roi(
+        Rectangle(
+            Point(roi["roi_left_up_x"], roi["roi_left_up_y"]),
+            Point(roi["roi_right_down_x"], roi["roi_right_down_y"])
+        )
+     )
+
     return await asyncio.to_thread(
         stream_view.event_writer.save_roi,
-        config.model_dump(),
+        roi,
     )
 @app.post("/api/settings/roi/show", response_model=ControllerConfig)
 async def get_roi_show() -> ControllerConfig:

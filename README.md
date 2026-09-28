@@ -66,25 +66,12 @@ Liefert den Zustand des Kamera-Streams und der Bildverarbeitung.
 {
   "ready": true,
   "frame_age_seconds": 0.04,
-  "calibration_enabled": false,
-  "tracking_enabled": true,
   "distance_calc_enabled": false
 }
 ```
 
 `ready` ist `true`, wenn innerhalb der letzten fünf Sekunden ein Frame empfangen
 wurde. Solange noch kein Frame vorliegt, ist `frame_age_seconds` gleich `null`.
-
-#### `POST /api/calibration`
-
-Schaltet die Kamerakalibrierung ein oder aus und liefert den neuen Zustand.
-
-```json
-{
-  "status": "ok",
-  "calibration_enabled": true
-}
-```
 
 #### `POST /api/tracking`
 

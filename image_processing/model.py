@@ -1,6 +1,7 @@
 from ultralytics import YOLO
 from pathlib import Path
 import shutil
+from uuid import uuid4
 
 BASE_DIR = Path(__file__).resolve().parent
 BASE_MODEL = "visdrone.pt"
@@ -10,6 +11,7 @@ class PrepareModel:
         self.base_name = name
         self.base_path = path
         self.updated_model: None | Path = None
+        self.imgsz: tuple[int, int] | None = None
 
         self.export_path = BASE_DIR / "export"
 
@@ -20,18 +22,24 @@ class PrepareModel:
             return str(self.updated_model)
 
     def export_model(self, imgsz: tuple[int, int]) -> None:
-        self._cleanup_model()
+        if Path(self.base_path).suffix.lower() != ".pt":
+            raise ValueError("Das Basismodell in der DB muss eine .pt-Datei sein")
 
         self.export_path.mkdir(parents=True, exist_ok=True)
-        filename = str(self.export_path / f"openvino_{imgsz[0]}_{imgsz[1]}")
 
         model = YOLO(self.base_path)
-        self.updated_model = Path(model.export(
+        stride = max(32, int(model.model.stride.max()))
+        imgsz = tuple((size + stride - 1) // stride * stride for size in imgsz)
+        filename = self.export_path / f"{imgsz[0]}_{imgsz[1]}_{uuid4().hex}_openvino_model"
+        exported_model = Path(model.export(
             format="openvino", 
             imgsz=imgsz,
             device="cpu",
         ))
-        self.updated_model.rename(filename)
+        exported_model.rename(filename)
+        self._cleanup_model()
+        self.updated_model = filename
+        self.imgsz = imgsz
 
     def _cleanup_model(self) -> None:
         if self.updated_model is not None:

@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS photo_vehicle_events (
 CREATE TABLE IF NOT EXISTS settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     source TEXT NOT NULL DEFAULT 'rtsp://rstpUser:1B9p27HXwgAH1H@192.168.1.64:554/Streaming/channels/102',
-    current_model INTEGER NOT NULL REFERENCES model(id) DEFAULT 2,
+    current_model INTEGER NOT NULL REFERENCES model(id) DEFAULT 1,
     current_tracker INTEGER NOT NULL REFERENCES tracker(id) DEFAULT 2,
     backup_path TEXT NOT NULL DEFAULT backup,
     photo_path TEXT NOT NULL DEFAULT photo,
@@ -83,10 +83,7 @@ LEFT JOIN photo AS p ON p.id == pve.photo_id
 ORDER BY v.detected_at DESC;
 INSERT OR REPLACE INTO model (id, name, path) 
 VALUES 
-    (1, "yolo26n_ncnn", "models/yolo26n_ncnn_model"), 
-    (2, "visdrone_ncnn", "models/visdrone_ncnn_model"),
-    (3, "visdrone_openvino", "models/visdrone_openvino_model"),
-    (4, "visdrone_openvino_320", "models/visdrone_openvino_model_320_192");
+    (1, "visdrone", "models/visdrone.pt");
 INSERT OR REPLACE INTO tracker (id, name, path) 
 VALUES 
     (1, "deepocsort", "tracker/deepocsort.yaml"),

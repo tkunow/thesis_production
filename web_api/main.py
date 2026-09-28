@@ -30,7 +30,6 @@ class ControllerConfig(StatusConfig):
 
 class ControllerStatus(StatusConfig):
     ready: bool
-    calibration_enabled: bool
     recording_enabled: bool
     show_trigger: bool
     show_roi: bool
@@ -184,9 +183,6 @@ async def lifespan(_: FastAPI):
     stream_view = StreamView(
         source_url="rtsp://rstpUser:1B9p27HXwgAH1H@192.168.1.64:554/Streaming/channels/102",
         on_frame=publish_frame,
-        calibration_file=Path(__file__).parent / "matrix" / "camera_calibration.npz",
-        jpeg_quality=int(os.getenv("JPEG_QUALITY", "80")),
-        output_fps=float(os.getenv("OUTPUT_FPS", "15")),
         reconnect_delay=float(os.getenv("RECONNECT_DELAY", "3")),
         database_path=database_path,
     )
@@ -211,7 +207,6 @@ async def status() -> ControllerStatus:
         status="ok",
         msg="show Controller status",
         ready=age is not None and age < 5,
-        calibration_enabled=stream_view.calibration_enabled if stream_view else False,
         recording_enabled=stream_view.vehicle_counter.recording_enabled if stream_view else False,
         show_trigger=bool(await asyncio.to_thread(event_reader.get_trigger_active)),
         show_roi=bool(await asyncio.to_thread(event_reader.get_roi_active)),
@@ -298,7 +293,8 @@ async def update_roi(config: RoiConfig) -> Roi:
 
     LOGGER.info("Roi config: %s", roi)
 
-    stream_view.frame_processing.set_roi(
+    await asyncio.to_thread(
+        stream_view.set_roi,
         Rectangle(
             Point(roi["roi_left_up_x"], roi["roi_left_up_y"]),
             Point(roi["roi_right_down_x"], roi["roi_right_down_y"])
@@ -390,15 +386,10 @@ async def try_backups(backup_id: int) -> StatusConfig:
 async def post_loglevel() -> StatusConfig:
     return StatusConfig(status="ok", msg="function not implemented")
 
-# TODO: Implement record in backend - Setting to activate calibration, recording in settings
+# TODO: Implement record in backend - Setting to activate recording in settings
 #@app.post("/api/settings/record", status_code=202)
 #async def post_record() -> dict:
 #    return {}
-
-@app.post("/api/calibration", status_code=202, response_model=ControllerConfig)
-async def calibration() -> ControllerConfig:
-    enabled = stream_view.set_calibration() if stream_view is not None else False
-    return ControllerConfig(status="ok", msg=f"calibration changed to {enabled}",  enabled=enabled)
 
 @app.post("/api/recording", status_code=202, response_model=ControllerConfig)
 async def recording() -> ControllerConfig:
@@ -448,6 +439,5 @@ if frontend.exists():
 #    return {
 #        "ready": age is not None and age < 5,
 #        "frame_age_seconds": age,
-#        "calibration_enabled": stream_view.calibration_enabled if stream_view else False,
 #        "tracking_enabled": stream_view.tracker_enabled if stream_view else False,
 #    }

@@ -31,25 +31,20 @@ def resolve_asset_path(path: str) -> str:
 
 
 class StreamView:
-    """Reads, optionally calibrates and JPEG-encodes one camera stream."""
+    """Reads and JPEG-encodes one camera stream."""
 
     def __init__(self,
                  source_url: str,
                  on_frame: Callable[[bytes], None],
-                 calibration_file: Path,
-                 jpeg_quality: int = 80,
-                 output_fps: float = 15,
                  reconnect_delay: float = 3,
                  database_path: str | Path = "data/tracker.db",
                  ) -> None:
         self.source_url = source_url
         self.on_frame = on_frame
-        self.jpeg_quality = jpeg_quality
-        self.frame_interval = 1 / output_fps if output_fps > 0 else 0
+        self.jpeg_quality = 80
         self.reconnect_delay = reconnect_delay
         self.session_id = str(uuid4())
         self.event_writer = EventWriter(database_path)
-        self.calibration_enabled = False
         self._stop_event = threading.Event()
         self._capture: cv2.VideoCapture | None = None
         self._tracking_condition = threading.Condition()
@@ -67,11 +62,20 @@ class StreamView:
             path=resolve_asset_path(self._event_reader.get_current_model()["path"]),
         )
 
+        self.frame_processing = FrameProcessing(
+            imgsz=IMGSZ,
+            roi=Rectangle(Point(roi["roi_left_up_x"], roi["roi_left_up_y"]), Point(roi["roi_right_down_x"], roi["roi_right_down_y"]))
+        )
+        self.model.export_model((
+            self.frame_processing.roi.get_height(),
+            self.frame_processing.roi.get_width(),
+        ))
+
         self.vehicle_counter = VehicleCounter(
             model=self.model.get_model(),
             tracker=resolve_asset_path(self._event_reader.get_current_tracker()["path"]),
             show=False,
-            imgsz=IMGSZ,
+            imgsz=self.model.imgsz,
             verbose=False,
             conf=0.6,
             trigger_line=Line(Point(trigger["line_start_x"], trigger["line_start_y"]), Point(trigger["line_end_x"], trigger["line_end_y"])),
@@ -82,18 +86,32 @@ class StreamView:
             # classes=[3],  # VisDrone class 3 = car
         )
 
-        config = np.load(calibration_file)
-        self.camera_matrix = config["camera_matrix"]
-        self.dist_coeffs = config["dist_coeffs"]
-        self.conversion = config["conversion"]
-        self._map_x = None
-        self._map_y = None
-        self._map_size: tuple[int, int] | None = None
+        self.vehicle_counter.track_add_args["rect"] = False
 
-        self.frame_processing = FrameProcessing(
-            imgsz=IMGSZ,
-            roi = Rectangle(Point(roi["roi_left_up_x"], roi["roi_left_up_y"]), Point(roi["roi_right_down_x"], roi["roi_right_down_y"]))
-        )
+    def set_roi(self, roi: Rectangle) -> None:
+        with self._tracker_lock:
+            start, end = roi.get_up_left(), roi.get_bottom_right()
+            if not (0 <= start.x < end.x and 0 <= start.y < end.y):
+                raise ValueError("ROI muss positive Breite und Hoehe haben")
+            frame_processing = FrameProcessing(self.frame_processing.imgsz, roi)
+            self.model.export_model((roi.get_height(), roi.get_width()))
+
+            old_counter = self.vehicle_counter
+            config = {**old_counter.CFG, "model": self.model.get_model(), "imgsz": self.model.imgsz}
+            vehicle_counter = VehicleCounter(
+                **config,
+                trigger_line=old_counter.trigger_line,
+                recording_dir=old_counter.recording_dir,
+                recording_enable=old_counter.recording_enabled,
+                on_vehicle_save=self._save_vehicle,
+                on_vehicle_link=self.event_writer.link_vehicle_to_photo,
+                on_vehicle_record=self._record_photo,
+            )
+            vehicle_counter.track_add_args["rect"] = False
+            self.vehicle_counter = vehicle_counter
+            self.frame_processing = frame_processing
+            self.session_id = str(uuid4())
+            LOGGER.info("ROI uebernommen, Modell neu exportiert: imgsz=%s", self.model.imgsz)
 
     def _save_vehicle(self, track_id: int, vehicle_class: str, confidence: float) -> int | None:
         try:
@@ -113,36 +131,12 @@ class StreamView:
             LOGGER.exception("Frame konnte nicht gespeichert werden")
             return None
 
-    def set_calibration(self, enabled: bool | None = None) -> bool:
-        if self.calibration_enabled:
-            LOGGER.info("Kalibrierung aktiviert")
-        else:
-            LOGGER.info("Kalibrierung deaktiviert")
-
-        self.calibration_enabled = not self.calibration_enabled if enabled is None else enabled
-        return self.calibration_enabled
-
     def stop(self) -> None:
         self._stop_event.set()
         with self._tracking_condition:
             self._tracking_condition.notify()
         if self._capture is not None:
             self._capture.release()
-
-    def calibrate(self, frame):
-        height, width = frame.shape[:2]
-        size = (width, height)
-        if self._map_size != size:
-            self._map_x, self._map_y = cv2.initUndistortRectifyMap(
-                self.camera_matrix,
-                self.dist_coeffs,
-                None,
-                self.camera_matrix,
-                size,
-                cv2.CV_16SC2,
-            )
-            self._map_size = size
-        return cv2.remap(frame, self._map_x, self._map_y, cv2.INTER_LINEAR)
 
     def run_tracking(self) -> None:
         """Processes only the newest frame, so slow inference never builds a backlog."""
@@ -162,9 +156,15 @@ class StreamView:
                 fps_started_at = time.monotonic()
             try:
                 with self._tracker_lock:
-                    results = self.vehicle_counter(frame)
+                    roi_start = self.frame_processing.roi.get_up_left()
+                    results = self.vehicle_counter(
+                        self.frame_processing.process(frame),
+                        original_frame=frame,
+                        roi_offset=(roi_start.x, roi_start.y),
+                    )
                     tracked_frame = results.plot_im
 
+                    #".jpg", tracked_frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality]
                 success, encoded = cv2.imencode(
                     ".jpg", tracked_frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality]
                 )
@@ -201,13 +201,9 @@ class StreamView:
                         LOGGER.error("Videoquelle liefert keine Frames mehr")
                         break
 
-                    if self.calibration_enabled:
-                        frame = self.calibrate(frame)
-
                     # detection and tracking in seperate thread to not clog up stream
                     with self._tracking_condition:
-                        self._tracking_frame = self.frame_processing.process(frame)
-                        # self._tracking_frame = frame
+                        self._tracking_frame = frame
                         self._tracking_condition.notify()
 
             except RuntimeError as error:

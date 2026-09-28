@@ -22,7 +22,6 @@ RUN pip install --no-cache-dir wsproto==1.2.0 shapely==2.1.2
 COPY web_api/main.py .
 COPY image_processing/*.py ./
 COPY persistence ./persistence
-COPY image_processing/matrix ./matrix
 COPY image_processing/models ./models
 COPY image_processing/tracker ./tracker
 COPY --from=frontend /frontend/build ./static

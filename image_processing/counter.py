@@ -82,13 +82,16 @@ class VehicleCounter(BaseSolution):
         signed_distance = (dx * (centroid.y - start.y) - dy * (centroid.x - start.x)) / hypot(dx, dy)
         return signed_distance, Point(round(projected_x), round(projected_y))
 
-    def process(self, im0) -> SolutionResults:
+    def process(self, im0, *, original_frame=None, roi_offset: tuple[int, int] = (0, 0)) -> SolutionResults:
         """ Process a video frame and check if the object crosses the triggerline.
 
         This methodes either extracts tracks from the input frames or gets pre computed tracks, annotates bounding boxes, and checks if the triggerline is crossed by any object.
 
         Args:
         im0: (np.ndarray): The input image from the frame to process.
+        original_frame: Optional full frame used for drawing the annotations.
+        roi_offset: Crop origin (x, y) in the original frame. The trigger line
+            uses the same full-frame coordinates as the translated detections.
 
         Returns:
         (SolutionResults): Contains processed image `plot_im`, `total_tracks` (int) representing the total number of tracked objects, and `distance` (float) representing
@@ -97,7 +100,10 @@ class VehicleCounter(BaseSolution):
 
         self.extract_tracks(im0)
 
-        annotator = ExtendedSolutionAnnotator(im0, line_width=self.line_width)
+        annotator = ExtendedSolutionAnnotator(
+            original_frame if original_frame is not None else im0,
+            line_width=self.line_width,
+        )
         #annotator = ExtendedSolutionAnnotator(im0.copy(), line_width=self.line_width)
         start, end = self.trigger_line.point1, self.trigger_line.point2
 
@@ -108,6 +114,11 @@ class VehicleCounter(BaseSolution):
 
         distance = []
         for box, track_id, clss, conf in detections:
+            offset_x, offset_y = roi_offset
+            box = [
+                float(box[0]) + offset_x, float(box[1]) + offset_y,
+                float(box[2]) + offset_x, float(box[3]) + offset_y,
+            ]
 
             #calculate centroids of boxes
             centroid = Point(int((box[0] + box[2]) // 2), int((box[1] + box[3]) // 2))

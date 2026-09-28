@@ -208,7 +208,6 @@ export default function LiveView(){
     const [showTrigger, setShowTrigger] = useState(false);
     const [showRoi, setShowRoi] = useState(false);
     const [showDebug, setShowDebug] = useState(false);
-    const [calibrationEnabled, setCalibrationEnabled] = useState(false);
     const [recordingEnabled, setRecordingEnabled] = useState(false);
 
     const activateShowTrigger = async () => {
@@ -249,7 +248,6 @@ export default function LiveView(){
                 const response = await fetch('/api/status', {cache: 'no-store'});
                 const status = await response.json();
                 setOnline(status.ready);
-                setCalibrationEnabled(status.calibration_enabled);
                 setRecordingEnabled(status.recording_enabled);
                 setShowTrigger(status.show_trigger);
                 setShowRoi(status.show_roi);

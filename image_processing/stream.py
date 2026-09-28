@@ -63,7 +63,7 @@ class StreamView:
         roi = self._event_reader.get_roi()
 
         self.model = PrepareModel(
-            name=resolve_asset_path(self._event_reader.get_current_model()["name"]),
+            name=self._event_reader.get_current_model()["name"],
             path=resolve_asset_path(self._event_reader.get_current_model()["path"]),
         )
 

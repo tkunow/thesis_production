@@ -12,7 +12,8 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY web_api/requirements.txt .
-RUN pip install --no-cache-dir torch==2.13.0 torchvision==0.28.0 \
+# Keep the matching PyTorch/TorchVision pair with Python 3.12 ARM64 wheels.
+RUN pip install --no-cache-dir torch==2.9.1 torchvision==0.24.1 \
         --index-url https://download.pytorch.org/whl/cpu \
     && pip install --no-cache-dir -r requirements.txt \
     && pip uninstall -y opencv-python \

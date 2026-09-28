@@ -85,7 +85,8 @@ INSERT OR REPLACE INTO model (id, name, path)
 VALUES 
     (1, "yolo26n_ncnn", "models/yolo26n_ncnn_model"), 
     (2, "visdrone_ncnn", "models/visdrone_ncnn_model"),
-    (3, "visdrone_openvino", "models/visdrone_openvino_model");
+    (3, "visdrone_openvino", "models/visdrone_openvino_model"),
+    (4, "visdrone_openvino_320", "models/visdrone_openvino_model_320_192");
 INSERT OR REPLACE INTO tracker (id, name, path) 
 VALUES 
     (1, "deepocsort", "tracker/deepocsort.yaml"),

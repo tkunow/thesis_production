@@ -3,6 +3,7 @@ services:
     build:
       context: .
       dockerfile: web_api/Dockerfile
+      network: ${BUILD_NETWORK:-default}
     environment:
       JPEG_QUALITY: ${JPEG_QUALITY:-80}
       OUTPUT_FPS: ${OUTPUT_FPS:-15}

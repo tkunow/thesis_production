@@ -15,7 +15,8 @@ from persistence import EventWriter, EventReader
 from custom_types import Line, Point
 
 LOGGER = logging.getLogger("image-processing")
-IMGSZ = (384,640)
+#IMGSZ = (384,640)
+IMGSZ = (192, 320)
 BASE_DIR = Path(__file__).resolve().parent
 
 

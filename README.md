@@ -31,6 +31,25 @@ Danach `docker compose up --build` ausführen. Das Frontend ist unter
 Standalone-Aufruf im Container ohne Frontend:
 `docker compose run --rm web_api python stream.py`
 
+### Raspberry Pi 4
+
+Ein 64-Bit-Betriebssystem (`uname -m`: `aarch64`) verwenden. Das Dockerfile
+installiert das zusammenpassende Versionspaar `torch==2.9.1` und
+`torchvision==0.24.1`, für das Python-3.12-ARM64-Pakete verfügbar sind.
+Nach Änderungen am Dockerfile das Image mit `docker compose build web_api`
+neu bauen und anschließend mit `docker compose up -d` starten.
+
+Falls der Pi selbst die Paketserver erreicht, der Build aber mit
+`Network is unreachable` scheitert, kann er das Host-Netzwerk verwenden:
+
+```sh
+BUILD_NETWORK=host docker compose build web_api
+docker compose up -d
+```
+
+Alternativ `BUILD_NETWORK=host` in der `.env` setzen. Diese Einstellung gilt
+nur für den Build; die Portfreigabe des laufenden Containers bleibt gleich.
+
 
 ## API
 

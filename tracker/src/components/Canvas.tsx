@@ -3,11 +3,45 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { VideoConfig, OverlayVisibility, LineConfig, RoiConfig } from './types/video';
 
 const ENDPOINT_RADIUS = 10;
+const ROI_STRIDE = 32;
 const LINE_WIDTH = 4
 
 type CanvasPointerEvent = ReactPointerEvent<HTMLCanvasElement>;
 
 type Endpoint = "start" | "end";
+type RoiCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+
+function roiCorners(roi: RoiConfig): { corner: RoiCorner; x: number; y: number }[] {
+    return [
+        { corner: 'top-left', x: roi.roi_left_up_x, y: roi.roi_left_up_y },
+        { corner: 'top-right', x: roi.roi_right_down_x, y: roi.roi_left_up_y },
+        { corner: 'bottom-left', x: roi.roi_left_up_x, y: roi.roi_right_down_y },
+        { corner: 'bottom-right', x: roi.roi_right_down_x, y: roi.roi_right_down_y },
+    ];
+}
+
+function findNearbyRoiCorner(event: CanvasPointerEvent, canvas: HTMLCanvasElement, roi: RoiConfig) {
+    const rect = canvas.getBoundingClientRect();
+    return roiCorners(roi).find(({ x, y }) => Math.hypot(
+        event.clientX - rect.left - x * rect.width / canvas.width,
+        event.clientY - rect.top - y * rect.height / canvas.height,
+    ) <= ENDPOINT_RADIUS)?.corner ?? null;
+}
+
+function drawRoiCorners(context: CanvasRenderingContext2D, canvas: HTMLCanvasElement, roi: RoiConfig) {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    for (const { x, y } of roiCorners(roi)) {
+        context.beginPath();
+        context.ellipse(x, y, ENDPOINT_RADIUS * canvas.width / rect.width,
+            ENDPOINT_RADIUS * canvas.height / rect.height, 0, 0, 2 * Math.PI);
+        context.fillStyle = 'cyan';
+        context.fill();
+        context.strokeStyle = 'white';
+        context.lineWidth = 2;
+        context.stroke();
+    }
+}
 
 type FrameCanvasProps = {
     config: VideoConfig;
@@ -56,7 +90,7 @@ function drawEndpointCircle(context: CanvasRenderingContext2D, canvas: HTMLCanva
 
   context.beginPath();
   context.ellipse(x, y, radiusX, radiusY, 0, 0, 2 * Math.PI);
-  context.fillStyle = endpoint === 'start' ? 'blue' : 'red';
+  context.fillStyle = 'green';
   context.fill();
   context.strokeStyle = 'white';
   context.lineWidth = 2;
@@ -106,11 +140,15 @@ function findNearbyEndpoint(event: CanvasPointerEvent, canvas: HTMLCanvasElement
 export default function FrameCanvas(props: FrameCanvasProps) {
     const nearbyPointRef = useRef<Endpoint | null>(null);
     const draggedPointRef = useRef<Endpoint | null>(null);
+    const draggedRoiCornerRef = useRef<RoiCorner | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const overlayRef = useRef(props);
 
     useEffect(() => {
         overlayRef.current = props;
+        if (!props.edit || !props.visibility.roi) {
+            draggedRoiCornerRef.current = null;
+        }
         if (!props.edit || !props.visibility.trigger) {
             draggedPointRef.current = null;
             nearbyPointRef.current = null;
@@ -158,11 +196,13 @@ export default function FrameCanvas(props: FrameCanvasProps) {
                     const overlay = overlayRef.current;
                     if (overlay.visibility.roi) {
                         drawRoi(context, overlay.config.roiRect);
+                        if (overlay.edit) drawRoiCorners(context, canvas, overlay.config.roiRect);
                     }
                     if (overlay.visibility.trigger) {
                         drawLine(context, overlay.config.line);
-                        if (overlay.edit && nearbyPointRef.current) {
-                            drawEndpointCircle(context, canvas, overlay.config.line, nearbyPointRef.current);
+                        if (overlay.edit) {
+                            drawEndpointCircle(context, canvas, overlay.config.line, 'start');
+                            drawEndpointCircle(context, canvas, overlay.config.line, 'end');
                         }
                     }
                 }
@@ -189,11 +229,21 @@ export default function FrameCanvas(props: FrameCanvasProps) {
     }, []);
 
     const handlePointerDown = (event: CanvasPointerEvent) => {
-        if (!props.edit || !props.visibility.trigger || event.button !== 0) return;
+        if (!props.edit || event.button !== 0) return;
         const line = props.config.line;
 
         const canvas = event.currentTarget;
 
+        const corner = props.visibility.roi
+            ? findNearbyRoiCorner(event, canvas, props.config.roiRect) : null;
+        if (corner) {
+            draggedRoiCornerRef.current = corner;
+            draggedPointRef.current = null;
+            nearbyPointRef.current = null;
+            canvas.setPointerCapture(event.pointerId);
+            return;
+        }
+        if (!props.visibility.trigger) return;
         const endpoint = findNearbyEndpoint(event, canvas, line);
         if (!endpoint) return;
 
@@ -203,11 +253,39 @@ export default function FrameCanvas(props: FrameCanvasProps) {
     };
 
     const handlePointerMove = (event: CanvasPointerEvent) => {
-        if (!props.edit || !props.visibility.trigger) return;
+        if (!props.edit) return;
         const line = props.config.line;
 
         const canvas = event.currentTarget;
 
+        const corner = draggedRoiCornerRef.current;
+        if (corner && props.visibility.roi) {
+            const roi = props.config.roiRect;
+            const position = getCanvasPosition(event, canvas);
+            const left = corner.endsWith('left');
+            const top = corner.startsWith('top');
+            const snap = (value: number, min: number, max: number) => Math.max(
+                Math.ceil(min / ROI_STRIDE) * ROI_STRIDE,
+                Math.min(Math.floor(max / ROI_STRIDE) * ROI_STRIDE,
+                    Math.round(value / ROI_STRIDE) * ROI_STRIDE),
+            );
+            const minX = left ? 0 : roi.roi_left_up_x + ROI_STRIDE;
+            const maxX = left ? roi.roi_right_down_x - ROI_STRIDE : canvas.width;
+            const minY = top ? 0 : roi.roi_left_up_y + ROI_STRIDE;
+            const maxY = top ? roi.roi_right_down_y - ROI_STRIDE : canvas.height;
+            if (Math.ceil(minX / ROI_STRIDE) > Math.floor(maxX / ROI_STRIDE)
+                || Math.ceil(minY / ROI_STRIDE) > Math.floor(maxY / ROI_STRIDE)) return;
+            props.onChange({
+                ...props.config,
+                roiRect: {
+                    ...roi,
+                    [left ? 'roi_left_up_x' : 'roi_right_down_x']: snap(position.x, minX, maxX),
+                    [top ? 'roi_left_up_y' : 'roi_right_down_y']: snap(position.y, minY, maxY),
+                },
+            });
+            return;
+        }
+        if (!props.visibility.trigger) return;
         const draggedPoint = draggedPointRef.current;
 
         if (draggedPoint) {
@@ -232,6 +310,7 @@ export default function FrameCanvas(props: FrameCanvasProps) {
 
     const stopDragging = (event: CanvasPointerEvent) => {
         draggedPointRef.current = null;
+        draggedRoiCornerRef.current = null;
 
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
             event.currentTarget.releasePointerCapture(event.pointerId);
@@ -249,6 +328,7 @@ export default function FrameCanvas(props: FrameCanvasProps) {
         onPointerCancel={stopDragging}
         onLostPointerCapture={() => {
             draggedPointRef.current = null;
+            draggedRoiCornerRef.current = null;
             nearbyPointRef.current = null;
         }}
         onPointerLeave={() => {

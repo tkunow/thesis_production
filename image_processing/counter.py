@@ -3,6 +3,7 @@ from typing import Any, Callable
 import logging
 from datetime import datetime
 from pathlib import Path
+from abc import abstractmethod
 
 import cv2
 from ultralytics.solutions.solutions import SolutionResults, BaseSolution
@@ -12,6 +13,59 @@ from custom_types import Point, Line
 from extended_solutions import ExtendedSolutionAnnotator
 
 LOGGER = logging.getLogger("image-processing")
+
+class TriggerLine(Line):
+    def __init__(self, start: Point, end: Point) -> None:
+        super().__init__(start, end)
+
+    def _distance_to_line(self, centroid: Point) -> float:
+        """Return signed distance and perpendicular projection onto the trigger line.
+
+        Positive values lie to the left of point1 -> point2; negative values
+        lie to the right. The line is treated as infinite for this measurement.
+        """
+        start, end = self.point1, self.point2
+        dx, dy = end.x - start.x, end.y - start.y
+        signed_distance = (dx * (centroid.y - start.y) - dy * (centroid.x - start.x)) / hypot(dx, dy)
+        return signed_distance
+
+    def _closest_to_line(self, centroid: Point) -> Point:
+        """
+        Return the intersection of triggerline and the perpendicular line from a point to the triggerline
+
+        Paramater:
+            centroid (Point): start point of perpendicular line to triggerline
+        """
+        dx , dy = self.point2.x - self.point1.x, self.point2.y - self.point1.y
+        fraction = ((centroid.x - self.point1.x) * dx + (centroid.y - self.point1.y) * dy) / (dx * dx + dy * dy)
+        return Point(
+            round(self.point1.x + fraction * dx),
+            round(self.point1.y + fraction * dx)
+        )
+
+    @abstractmethod
+    def trigger(self, centroid: Point) -> bool:
+        pass
+
+class TriggerArea(TriggerLine):
+    def __init__(self, start: Point, end: Point, threshold:int) -> None:
+        super().__init__(start, end)
+        self.threshold = threshold
+
+    def trigger(self, centroid: Point) -> bool:
+        return True
+
+class TriggerOriantation(TriggerLine):
+    def __init__(self, start: Point, end: Point, threshold: int) -> None:
+        super().__init__(start, end)
+        self.threshold = threshold
+
+    def trigger(self, centroid: Point) -> bool:
+        s = (self.point1.x - centroid.x) * (self.point2.y - centroid.y) - (self.point2.x - centroid.x) * (self.point1.y - centroid.y)
+        if s > 0:
+            return True
+        else: 
+            return False
 
 class VehicleCounter(BaseSolution):
     """ Count vehicle after passing a triggerline.
@@ -82,6 +136,12 @@ class VehicleCounter(BaseSolution):
         projected_y = start.y + fraction * dy
         signed_distance = (dx * (centroid.y - start.y) - dy * (centroid.x - start.x)) / hypot(dx, dy)
         return signed_distance, Point(round(projected_x), round(projected_y))
+
+    def _trigger_area(self) -> bool:
+        return True
+
+    def _trigger_section(self) -> bool:
+        return True
 
     def process(self, im0, *, original_frame=None, roi_offset: tuple[int, int] = (0, 0)) -> SolutionResults:
         """ Process a video frame and check if the object crosses the triggerline.

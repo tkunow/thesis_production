@@ -80,6 +80,7 @@ class StreamView:
             conf=0.6,
             trigger_line=Line(Point(trigger["line_start_x"], trigger["line_start_y"]), Point(trigger["line_end_x"], trigger["line_end_y"])),
             recording_dir=self._event_reader.get_recording_setting()["photo_path"],
+            threshold=trigger["threshold"],
             on_vehicle_save=self._save_vehicle,
             on_vehicle_link=self.event_writer.link_vehicle_to_photo,
             on_vehicle_record=self._record_photo,
@@ -101,6 +102,7 @@ class StreamView:
             vehicle_counter = VehicleCounter(
                 **config,
                 trigger_line=old_counter.trigger_line,
+                threshold=old_counter.trigger_threshold,
                 recording_dir=old_counter.recording_dir,
                 recording_enable=old_counter.recording_enabled,
                 on_vehicle_save=self._save_vehicle,

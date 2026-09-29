@@ -80,6 +80,18 @@ class EventWriter:
             initialize_schema(connection)
         return self._execute(operation)
 
+    def save_trigger_threshold(self, config: dict[str, int]) -> dict[str, int]:
+        def operation(connection):
+            connection.execute(
+                """ UPDATE trigger
+                    SET threshold=?
+                    WHERE id == (SELECT trigger_line FROM settings)
+                """,
+                (config["threshold"],),
+            )
+            return {"threshold": config["threshold"]}
+        return self._execute(operation)
+
     def save_triggerline(self, config: dict[str, int]) -> dict[str, int]:
         def operation(connection):
             try:

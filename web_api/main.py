@@ -13,7 +13,7 @@ import json
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from stream import StreamView
 from persistence import EventReader
 from custom_types import Line, Point, Rectangle
@@ -71,6 +71,9 @@ class TrackingModel(BaseModel):
 class TriggerLine(LineConfig):
     id: int
     threshold: int
+
+class TriggerThreshold(BaseModel):
+    threshold: int = Field(ge=1)
 
 class Roi(RoiConfig):
     id: int
@@ -272,6 +275,22 @@ async def update_triggerline(config: LineConfig) -> TriggerLine:
         stream_view.event_writer.save_triggerline,
         trigger,
     )
+
+@app.put("/api/settings/triggerline/threshold", response_model=TriggerThreshold)
+async def update_triggerthreshold(config: TriggerThreshold) -> TriggerThreshold:
+    if stream_view is None:
+        raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
+
+    trigger = config.model_dump()
+
+    LOGGER.info("Line threshold: %s", trigger)
+
+    result = await asyncio.to_thread(
+        stream_view.event_writer.save_trigger_threshold,
+        trigger,
+    )
+    stream_view.vehicle_counter.trigger_threshold = result["threshold"]
+    return result
 
 @app.post("/api/settings/triggerline/show", response_model=ControllerConfig)
 async def get_trigger_show() -> ControllerConfig:

@@ -12,10 +12,19 @@ interface VideoConfProps {
     onChange: (config: VideoConfig) => void;
     onSaveLine: () => void;
     onSaveRoi: () => void;
+    onSaveThreshold: (threshold: number) => Promise<void>;
     saving: boolean;
 }
 
-function VideoConf({ config, onChange, onSaveLine, onSaveRoi, saving }: VideoConfProps) {
+function VideoConf({ config, onChange, onSaveLine, onSaveRoi, onSaveThreshold, saving }: VideoConfProps) {
+    const [threshold, setThreshold] = useState(String(config.line.threshold));
+    const thresholdValue = Number(threshold);
+    const thresholdValid = Number.isSafeInteger(thresholdValue) && thresholdValue >= 1;
+
+    useEffect(() => {
+        setThreshold(String(config.line.threshold));
+    }, [config.line.threshold]);
+
     return (
         <div className="mb-5 flex">
             <div className="flex-auto">
@@ -28,8 +37,9 @@ function VideoConf({ config, onChange, onSaveLine, onSaveRoi, saving }: VideoCon
                     <button onClick={onSaveLine} disabled={saving} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
                 </section>
                 <section className="flex ml-5">
-                    <p className="flex-none m-2">Trigger threshold speichern</p>
-                    <button onClick={onSaveLine} disabled={saving} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
+                    <label htmlFor="threshold" className="flex-none m-2">Trigger threshold speichern</label>
+                    <input type="number" onChange={(event) => setThreshold(event.currentTarget.value)} value={threshold} min="1" step="1" id="threshold" disabled={saving} aria-invalid={!thresholdValid}></input>
+                    <button onClick={() => onSaveThreshold(thresholdValue)} disabled={saving || !thresholdValid} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
                 </section>
                 <section className="flex">
                     <h2 className="flex-none font-bold text-xl">Roi bearbeiten</h2>
@@ -79,6 +89,31 @@ export default function ConfigurationView() {
         getSettings();
         return () => controller.abort();
     }, []);
+
+    const saveThreshold = async (threshold: number) => {
+        if (saving || !Number.isSafeInteger(threshold) || threshold < 1) return;
+        setSaving(true);
+        setSaveMessage(null);
+        try {
+            const response = await fetch('/api/settings/triggerline/threshold', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ threshold }),
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const result: { threshold: number } = await response.json();
+            setVideoConfig((current) => current ? {
+                ...current,
+                line: { ...current.line, threshold: result.threshold },
+            } : current);
+            setSaveMessage('Trigger-Threshold gespeichert.');
+        } catch (error) {
+            console.error('Threshold konnte nicht gespeichert werden', error);
+            setSaveMessage('Speichern fehlgeschlagen. Bitte erneut versuchen.');
+        } finally {
+            setSaving(false);
+        }
+    };
 
     const saveConfig = async (target: "line" | "roiRect") => {
         if (!videoConfig || saving) return;
@@ -142,6 +177,7 @@ export default function ConfigurationView() {
                                 onChange={setVideoConfig}
                                 onSaveLine={() => saveConfig("line")}
                                 onSaveRoi={() => saveConfig("roiRect")}
+                                onSaveThreshold={saveThreshold}
                                 saving={saving}
                             />
                             {saveMessage && <p role="status">{saveMessage}</p>}

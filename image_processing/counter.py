@@ -29,6 +29,7 @@ class VehicleCounter(BaseSolution):
     def __init__(self, trigger_line: Line,
                  recording_dir: str | Path,
                  recording_enable: bool = True,
+                 threshold: int = 20,
                  on_vehicle_save: Callable[[int, str, float], int | None] | None = None,
                  on_vehicle_link: Callable[[int, int], int | None] | None = None,
                  on_vehicle_record: Callable[[str, str], int | None] | None = None,
@@ -41,9 +42,9 @@ class VehicleCounter(BaseSolution):
         self.on_vehicle_link = on_vehicle_link
         self.on_vehicle_save = on_vehicle_save
         self.on_vehicle_record = on_vehicle_record
+        self.trigger_threshold = threshold
 
         self.obj_tracker: dict[int, Any] = {}
-        self.trigger_threshold = 10
         #dx = trigger_line.point2.x - trigger_line.point1.x
         #dy = trigger_line.point2.y - trigger_line.point1.y
         #if dx == 0 and dy == 0:

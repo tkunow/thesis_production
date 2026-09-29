@@ -11,6 +11,7 @@ type CanvasPointerEvent = ReactPointerEvent<HTMLCanvasElement>;
 type Endpoint = "start" | "end";
 type RoiCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 
+
 function roiCorners(roi: RoiConfig): { corner: RoiCorner; x: number; y: number }[] {
     return [
         { corner: 'top-left', x: roi.roi_left_up_x, y: roi.roi_left_up_y },
@@ -58,6 +59,14 @@ type FrameCanvasProps = {
 );
 
 
+function drawTriggerThreshold(context: CanvasRenderingContext2D, config: LineConfig){
+    const height = Math.sqrt(Math.pow(config.line_end_x - config.line_start_x, 2) + Math.pow(config.line_end_y - config.line_start_y, 2));
+
+    context.beginPath();
+    context.fillStyle = "rgba(0,0,255,0.5)";
+    context.fillRect(config.line_end_x - config.threshold, config.line_end_y, config.threshold * 2, height);
+    context.stroke();
+}
 
 function drawLine(context: CanvasRenderingContext2D, config: LineConfig) {
   context.beginPath();
@@ -199,6 +208,7 @@ export default function FrameCanvas(props: FrameCanvasProps) {
                         if (overlay.edit) drawRoiCorners(context, canvas, overlay.config.roiRect);
                     }
                     if (overlay.visibility.trigger) {
+                        drawTriggerThreshold(context, overlay.config.line);
                         drawLine(context, overlay.config.line);
                         if (overlay.edit) {
                             drawEndpointCircle(context, canvas, overlay.config.line, 'start');

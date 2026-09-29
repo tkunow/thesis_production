@@ -83,7 +83,8 @@ LEFT JOIN photo AS p ON p.id == pve.photo_id
 ORDER BY v.detected_at DESC;
 INSERT OR REPLACE INTO model (id, name, path) 
 VALUES 
-    (1, "visdrone", "models/visdrone.pt");
+    (1, "visdrone", "models/visdrone.pt"),
+    (2, "default", "models/yolo26n.pt");
 INSERT OR REPLACE INTO tracker (id, name, path) 
 VALUES 
     (1, "deepocsort", "tracker/deepocsort.yaml"),

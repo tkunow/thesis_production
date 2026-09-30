@@ -5,6 +5,7 @@ export interface LineConfig {
     line_end_y: number;
     id: number;
     threshold: number;
+    mechanism: number;
 }
 
 export interface RoiConfig {

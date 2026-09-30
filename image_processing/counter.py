@@ -3,6 +3,7 @@ from typing import Any, Callable
 import logging
 from datetime import datetime
 from pathlib import Path
+from enum import Enum
 from abc import abstractmethod
 
 import cv2
@@ -13,6 +14,10 @@ from custom_types import Point, Line
 from extended_solutions import ExtendedSolutionAnnotator
 
 LOGGER = logging.getLogger("image-processing")
+
+class TriggerMechanism(Enum):
+    ORIENTATION = 1
+    AREA = 2
 
 class TriggerLine(Line):
     """ An extended Line class for managing different trigger methodes
@@ -202,8 +207,16 @@ class VehicleCounter(BaseSolution):
         self.vehicle_trigger = TriggerContext(TriggerOriantation(self.trigger_line))
         self.obj_tracker: dict[int, Any] = {}
 
-    def set_trigger_line(self, trigger_line: Line) -> None:
+    def set_trigger_line(self, trigger_line: Line, threshold: int, mechanism: TriggerMechanism) -> None:
         self.trigger_line = trigger_line
+        self.trigger_threshold = threshold
+
+        if mechanism is TriggerMechanism.AREA:
+            self.vehicle_trigger.triggerline = TriggerArea(self.trigger_line, self.trigger_threshold)
+        elif mechanism is TriggerMechanism.ORIENTATION:
+            self.vehicle_trigger.triggerline = TriggerOriantation(self.trigger_line)
+        else:
+            LOGGER.error("Trigger konnte nicht getauscht werden, unbekannter Trigger")
         LOGGER.info("Änderung in Trigger gespeichert")
 
     def set_recording_state(self, enabled: bool | None = None) -> bool:
@@ -220,6 +233,14 @@ class VehicleCounter(BaseSolution):
         for track_id in  track_ids:
             LOGGER.info("Entferne track %s", track_id)
             self.obj_tracker.pop(int(track_id), None)
+
+    def set_trigger_mechanism(self, mechanism: TriggerMechanism) -> None:
+        if mechanism is TriggerMechanism.AREA:
+            self.vehicle_trigger.triggerline = TriggerArea(self.trigger_line, self.trigger_threshold)
+        elif mechanism is TriggerMechanism.ORIENTATION:
+            self.vehicle_trigger.triggerline = TriggerOriantation(self.trigger_line)
+        else:
+            LOGGER.error("Trigger konnte nicht getauscht werden, unbekannter Trigger")
 
     def process(self, im0, *, original_frame=None, roi_offset: tuple[int, int] = (0, 0)) -> SolutionResults:
         """ Process a video frame and check if the object crosses the triggerline.

@@ -10,21 +10,12 @@ type ConfigurationOptions = "detection" | "video" | "recording" | "logging";
 interface VideoConfProps {
     config: VideoConfig;
     onChange: (config: VideoConfig) => void;
-    onSaveLine: () => void;
+    onSaveTrigger: () => void;
     onSaveRoi: () => void;
-    onSaveThreshold: (threshold: number) => Promise<void>;
     saving: boolean;
 }
 
-function VideoConf({ config, onChange, onSaveLine, onSaveRoi, onSaveThreshold, saving }: VideoConfProps) {
-    const [threshold, setThreshold] = useState(String(config.line.threshold));
-    const thresholdValue = Number(threshold);
-    const thresholdValid = Number.isSafeInteger(thresholdValue) && thresholdValue >= 1;
-
-    useEffect(() => {
-        setThreshold(String(config.line.threshold));
-    }, [config.line.threshold]);
-
+function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, saving }: VideoConfProps) {
     return (
         <div className="mb-5 flex">
             <div className="flex-auto">
@@ -33,13 +24,46 @@ function VideoConf({ config, onChange, onSaveLine, onSaveRoi, onSaveThreshold, s
                     <hr className="flex-1 bg-slate-600 my-auto mx-3"></hr>
                 </section>
                 <section className="flex ml-5">
-                    <p className="flex-none m-2">Trigger speichern</p>
-                    <button onClick={onSaveLine} disabled={saving} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
+                    <p className="flex-none m-2">Trigger wählen</p>
+                    <select
+                        value={config.line.mechanism}
+                        disabled={saving}
+                        onChange={event => {
+                            const mechanism = Number(event.currentTarget.value);
+                            if (mechanism !== 1 && mechanism !== 2) return;
+
+                            onChange({
+                                ...config,
+                                line: { ...config.line, mechanism },
+                            });
+                        }}
+                    >
+                        <option value="1">Orientierung</option>
+                        <option value="2">Bereich</option>
+                    </select>
                 </section>
                 <section className="flex ml-5">
                     <label htmlFor="threshold" className="flex-none m-2">Trigger threshold speichern</label>
-                    <input type="number" onChange={(event) => setThreshold(event.currentTarget.value)} value={threshold} min="1" step="1" id="threshold" disabled={saving} aria-invalid={!thresholdValid}></input>
-                    <button onClick={() => onSaveThreshold(thresholdValue)} disabled={saving || !thresholdValid} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
+                    <input
+                        type="number"
+                        value={config.line.threshold}
+                        min="1"
+                        step="1"
+                        id="threshold"
+                        disabled={saving}
+                        onChange={event => {
+                            const threshold = event.currentTarget.valueAsNumber;
+                            if (!Number.isInteger(threshold) || threshold < 1) return;
+
+                            onChange({
+                                ...config,
+                                line: { ...config.line, threshold },
+                            });
+                        }}
+                    />
+                </section>
+                <section className="flex justify-center">
+                    <button onClick={onSaveTrigger} disabled={saving} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
                 </section>
                 <section className="flex">
                     <h2 className="flex-none font-bold text-xl">Roi bearbeiten</h2>
@@ -90,31 +114,6 @@ export default function ConfigurationView() {
         return () => controller.abort();
     }, []);
 
-    const saveThreshold = async (threshold: number) => {
-        if (saving || !Number.isSafeInteger(threshold) || threshold < 1) return;
-        setSaving(true);
-        setSaveMessage(null);
-        try {
-            const response = await fetch('/api/settings/triggerline/threshold', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ threshold }),
-            });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const result: { threshold: number } = await response.json();
-            setVideoConfig((current) => current ? {
-                ...current,
-                line: { ...current.line, threshold: result.threshold },
-            } : current);
-            setSaveMessage('Trigger-Threshold gespeichert.');
-        } catch (error) {
-            console.error('Threshold konnte nicht gespeichert werden', error);
-            setSaveMessage('Speichern fehlgeschlagen. Bitte erneut versuchen.');
-        } finally {
-            setSaving(false);
-        }
-    };
-
     const saveConfig = async (target: "line" | "roiRect") => {
         if (!videoConfig || saving) return;
         const { line, roiRect } = videoConfig;
@@ -126,11 +125,15 @@ export default function ConfigurationView() {
             return;
         }
         const body = target === "line" ? {
+            id: line.id,
             line_start_x: line.line_start_x,
             line_start_y: line.line_start_y,
             line_end_x: line.line_end_x,
             line_end_y: line.line_end_y,
+            threshold: line.threshold,
+            mechanism: line.mechanism,
         } : {
+            id: roiRect.id,
             roi_left_up_x: roiRect.roi_left_up_x,
             roi_left_up_y: roiRect.roi_left_up_y,
             roi_right_down_x: roiRect.roi_right_down_x,
@@ -175,9 +178,8 @@ export default function ConfigurationView() {
                             <VideoConf
                                 config={videoConfig}
                                 onChange={setVideoConfig}
-                                onSaveLine={() => saveConfig("line")}
+                                onSaveTrigger={() => saveConfig("line")}
                                 onSaveRoi={() => saveConfig("roiRect")}
-                                onSaveThreshold={saveThreshold}
                                 saving={saving}
                             />
                             {saveMessage && <p role="status">{saveMessage}</p>}

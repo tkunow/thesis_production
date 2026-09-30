@@ -48,7 +48,7 @@ class EventReader:
             ).fetchall()
             return (list([dict(row) for row in rows]))
 
-    def get_specific_vehicles(self, vehicle_id: int) -> dict[str, int] | None:
+    def get_specific_vehicles(self, vehicle_id: int) -> dict[str, int]:
         with self._connect() as connection:
             row = connection.execute(
                 """
@@ -76,7 +76,7 @@ class EventReader:
                     SELECT s.source, s.backup_path, s.photo_path, s.loglevel, s.log_path, s.trigger_line, s.trigger_active, s.roi, s.roi_active,
                     	m.id AS model_id, m.name AS model_name, m.path AS model_path,
                     	t.id AS tracker_id, t.name AS tracker_name, t.path AS tracker_path,
-                    	tg.id AS trigger_id, tg.line_start_x, tg.line_start_y, tg.line_end_x, tg.line_end_y, tg.threshold,
+                    	tg.id AS trigger_id, tg.line_start_x, tg.line_start_y, tg.line_end_x, tg.line_end_y, tg.threshold, tg.mechanism,
                     	r.id AS roi_id, r.roi_left_up_x, r.roi_left_up_y, r.roi_right_down_x, r.roi_right_down_y
                     FROM settings AS s
                     LEFT JOIN model AS m on m.id == s.current_model
@@ -110,7 +110,8 @@ class EventReader:
                         "line_start_y": setting["line_start_y"],
                         "line_end_x": setting["line_end_x"],
                         "line_end_y": setting["line_end_y"],
-                        "threshold": setting["threshold"]
+                        "threshold": setting["threshold"],
+                        "mechanism": setting["mechanism"]
                     },
                     "roi": {
                         "id": setting["roi_id"],
@@ -124,7 +125,7 @@ class EventReader:
     def get_trigger(self) -> dict[str, int]:
         with self._connect() as connection:
             row = connection.execute(
-                """ SELECT t.id, t.line_start_x, t.line_start_y, t.line_end_x, t.line_end_y, t.threshold
+                """ SELECT t.id, t.line_start_x, t.line_start_y, t.line_end_x, t.line_end_y, t.threshold, t.mechanism
                     FROM settings
                     LEFT JOIN trigger AS t on settings.trigger_line = t.id
                     WHERE settings.id == 1

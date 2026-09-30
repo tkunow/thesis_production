@@ -1,4 +1,4 @@
-from math import hypot
+from math import sqrt
 from typing import Any, Callable
 import logging
 from datetime import datetime
@@ -15,57 +15,158 @@ from extended_solutions import ExtendedSolutionAnnotator
 LOGGER = logging.getLogger("image-processing")
 
 class TriggerLine(Line):
+    """ An extended Line class for managing different trigger methodes
+
+    This class provides core functionality for different trigger mechanism such as distance vehicle to triggerline 
+    and nearest point on triggerline to vehicle. It serves as the foundation for implementing specific trigger mechanism.
+
+    Attributes:
+    start (Point): Defines the start of a line
+    end (Point): Defines the end of a line
+
+    Methodes:
+        get_distance_to_line: Distance between vehicle and trigger
+        get_point_on_line: Nearest point on triggerline to vehicle
+        trigger: Trigger methode to be implemented by each subclass
+    """
     def __init__(self, start: Point, end: Point) -> None:
         super().__init__(start, end)
 
-    def _distance_to_line(self, centroid: Point) -> float:
-        """Return signed distance and perpendicular projection onto the trigger line.
+    def get_distance_to_line(self, centroid: Point) -> float:
+        """Calculate the distance between a vehicle and triggerline.
 
-        Positive values lie to the left of point1 -> point2; negative values
-        lie to the right. The line is treated as infinite for this measurement.
+        Args:
+            centroid (Point): Vehicle position in frame
+
+        Return:
+            (float): Distance in pixles vehicle and triggerline
         """
-        start, end = self.point1, self.point2
-        dx, dy = end.x - start.x, end.y - start.y
-        signed_distance = (dx * (centroid.y - start.y) - dy * (centroid.x - start.x)) / hypot(dx, dy)
-        return signed_distance
+        point_on_line = self.get_point_on_line(centroid)
+        return sqrt((point_on_line.x - centroid.x)**2 + (point_on_line.y - centroid.y)**2)
 
-    def _closest_to_line(self, centroid: Point) -> Point:
-        """
-        Return the intersection of triggerline and the perpendicular line from a point to the triggerline
+    def get_point_on_line(self, centroid: Point) -> Point:
+        """Calculate the intersection of triggerline and the perpendicular line from vehicle to triggerline
 
-        Paramater:
-            centroid (Point): start point of perpendicular line to triggerline
+        Args:
+            centroid (Point): Vehicle position in frame
+
+        Return:
+            (Point): Nearest Point on triggerline and vehicle
         """
         dx , dy = self.point2.x - self.point1.x, self.point2.y - self.point1.y
         fraction = ((centroid.x - self.point1.x) * dx + (centroid.y - self.point1.y) * dy) / (dx * dx + dy * dy)
         return Point(
             round(self.point1.x + fraction * dx),
-            round(self.point1.y + fraction * dx)
+            round(self.point1.y + fraction * dy)
         )
 
     @abstractmethod
     def trigger(self, centroid: Point) -> bool:
+        """Trigger methode should be implemented by each TriggerLine subclass"""
         pass
 
 class TriggerArea(TriggerLine):
-    def __init__(self, start: Point, end: Point, threshold:int) -> None:
-        super().__init__(start, end)
+    """ A class to trigger if a vehicle is in a specific area
+
+    This class extends the TriggerLine class and implements a vehicle trigger that check if a vehicle is in Area
+    around the specified triggerline
+
+    Attributes:
+        line (Line): Registered triggerline
+        threshold (int): Area around triggerline
+    
+    Methodes:
+        trigger: returns True if vehicle in area
+    """
+    def __init__(self, line: Line, threshold: int) -> None:
+        super().__init__(line.point1, line.point2)
         self.threshold = threshold
 
     def trigger(self, centroid: Point) -> bool:
-        return True
+        """Check if a vehicle is in an area around the triggerline
+
+        Args:
+            centroid (Point): Vehicle position in frame
+
+        Return:
+            (bool): True if in area else False
+        """
+        if self.get_distance_to_line(centroid) <= self.threshold:
+            return True
+        return False
 
 class TriggerOriantation(TriggerLine):
-    def __init__(self, start: Point, end: Point, threshold: int) -> None:
-        super().__init__(start, end)
-        self.threshold = threshold
+    """ A class that checks if on which side of a triggerline a vehicle is
+
+    This class extends the TriggerLine class and implements a vehicle trigger that check on which side of a triggerline a vehicle is.
+
+    Attributes:
+        line (Line): Registered triggerline
+    
+    Methodes:
+        trigger: returns True if vehicle is "left" and False if "right" of the triggerline
+    """
+    def __init__(self, line: Line) -> None:
+        super().__init__(line.point1, line.point2)
 
     def trigger(self, centroid: Point) -> bool:
+        """Check on which side of triggerline a vehicle is
+
+        Args:
+            centroid (Point): Vehicle position in frame
+
+        Return:
+            (bool): True if vehicle is "left" and False if "right" of the triggerline
+        """
         s = (self.point1.x - centroid.x) * (self.point2.y - centroid.y) - (self.point2.x - centroid.x) * (self.point1.y - centroid.y)
         if s > 0:
             return True
-        else: 
-            return False
+        return False
+
+class TriggerContext():
+    """ A class to trigger if a vehicle is in a specific area
+
+    This class extends the TriggerLine class and implements a vehicle trigger that check if a vehicle is in Area
+    around the specified triggerline
+
+    Attributes:
+        triggerline (triggerLine): currently set triggerline
+    
+    Methodes:
+        trigger: Get / Set current trigger
+        check_position: Use trigger on vehicle and triggerline
+    """
+    def __init__(self, triggerline: TriggerLine):
+        self._triggerline = triggerline
+
+    @property
+    def triggerline(self) -> TriggerLine:
+        return self._triggerline
+    
+    @triggerline.setter
+    def triggerline(self, triggerline: TriggerLine) -> None:
+        self._triggerline = triggerline
+
+    def check_position(self, vehicle: Point, obj: dict) -> bool:
+        """ Check trigger and update object_tracker
+
+        Args:
+            vehicle (Point): Vehicle position in frame
+            obj (dict): Update trigger information
+
+        Return:
+            (bool): Trigger event
+        """
+        current = self._triggerline.trigger(vehicle)
+        previous = obj.get("_previous_trigger")
+
+        if obj["counter"] is False and previous is not None and current != previous:
+            obj["counter"] = True
+
+        obj["_previous_trigger"] = current
+        obj["distance"] = self._triggerline.get_distance_to_line(vehicle)
+        obj["line_point"] = self._triggerline.get_point_on_line(vehicle)
+        return current
 
 class VehicleCounter(BaseSolution):
     """ Count vehicle after passing a triggerline.
@@ -98,11 +199,8 @@ class VehicleCounter(BaseSolution):
         self.on_vehicle_record = on_vehicle_record
         self.trigger_threshold = threshold
 
+        self.vehicle_trigger = TriggerContext(TriggerOriantation(self.trigger_line))
         self.obj_tracker: dict[int, Any] = {}
-        #dx = trigger_line.point2.x - trigger_line.point1.x
-        #dy = trigger_line.point2.y - trigger_line.point1.y
-        #if dx == 0 and dy == 0:
-        #    raise ValueError("Trigger line endpoints must be different")
 
     def set_trigger_line(self, trigger_line: Line) -> None:
         self.trigger_line = trigger_line
@@ -122,26 +220,6 @@ class VehicleCounter(BaseSolution):
         for track_id in  track_ids:
             LOGGER.info("Entferne track %s", track_id)
             self.obj_tracker.pop(int(track_id), None)
-
-    def _distance_to_line(self, centroid: Point) -> tuple[float, Point]:
-        """Return signed distance and perpendicular projection onto the trigger line.
-
-        Positive values lie to the left of point1 -> point2; negative values
-        lie to the right. The line is treated as infinite for this measurement.
-        """
-        start, end = self.trigger_line.point1, self.trigger_line.point2
-        dx, dy = end.x - start.x, end.y - start.y
-        fraction = ((centroid.x - start.x) * dx + (centroid.y - start.y) * dy) / (dx * dx + dy * dy)
-        projected_x = start.x + fraction * dx
-        projected_y = start.y + fraction * dy
-        signed_distance = (dx * (centroid.y - start.y) - dy * (centroid.x - start.x)) / hypot(dx, dy)
-        return signed_distance, Point(round(projected_x), round(projected_y))
-
-    def _trigger_area(self) -> bool:
-        return True
-
-    def _trigger_section(self) -> bool:
-        return True
 
     def process(self, im0, *, original_frame=None, roi_offset: tuple[int, int] = (0, 0)) -> SolutionResults:
         """ Process a video frame and check if the object crosses the triggerline.
@@ -165,7 +243,6 @@ class VehicleCounter(BaseSolution):
             original_frame if original_frame is not None else im0,
             line_width=self.line_width,
         )
-        #annotator = ExtendedSolutionAnnotator(im0.copy(), line_width=self.line_width)
         start, end = self.trigger_line.point1, self.trigger_line.point2
 
         detections = list(zip(self.boxes, self.track_ids, self.clss, self.confs))
@@ -184,55 +261,46 @@ class VehicleCounter(BaseSolution):
             #calculate centroids of boxes
             centroid = Point(int((box[0] + box[2]) // 2), int((box[1] + box[3]) // 2))
 
-            # calculate distance from centroid to triggerline
-            pixels_distance, line_point = self._distance_to_line(centroid)
-
             if track_id not in self.obj_tracker:
                 LOGGER.info("Neues Fahrzeug erkannt %s", track_id)
                 self.obj_tracker[track_id] = {
-                    "distance": pixels_distance,
+                    "distance": self.vehicle_trigger.triggerline.get_distance_to_line(centroid),
+                    "line_point": self.vehicle_trigger.triggerline.get_point_on_line(centroid),
                     "counter": False,
                 }
             else:
-                if self.obj_tracker[track_id]["counter"]:
-                    self.obj_tracker[track_id]["distance"] = pixels_distance
-                else:
-                    if abs(pixels_distance) <= self.trigger_threshold:
-                        LOGGER.info("Fahrzeug %s ist nahe der Triggerlinie", track_id)
+                pre_counter = self.obj_tracker[track_id]["counter"]
+                self.vehicle_trigger.check_position(centroid, self.obj_tracker[track_id])
 
-                        if self.on_vehicle_save:
-                            event_vehicle_id = self.on_vehicle_save(track_id, self.names[int(clss)], float(conf))
-                            if event_vehicle_id is None:
-                                LOGGER.error("Fehler beim speichern von Fahrzeug %s", track_id)
-                                continue
+                if self.obj_tracker[track_id]["counter"] and pre_counter is False:
+                    if self.on_vehicle_save:
+                        event_vehicle_id = self.on_vehicle_save(track_id, self.names[int(clss)], float(conf))
+                        if event_vehicle_id is None:
+                            LOGGER.error("Fehler beim speichern von Fahrzeug %s", track_id)
+                            continue
+                        LOGGER.info("Fahrzeug %s gezählt", track_id)
+                            
+                        if self.recording_enabled:
+                            date = f"{datetime.now():%Y-%m-%d_%H-%M-%S_%f}"
+                            filename = Path(self.recording_dir) / (f"{date}_{track_id}.png")
+                            if cv2.imwrite(str(filename), im0):
+                                LOGGER.info("Fahrzeug aufgenommen: %s", filename)
+                                if self.on_vehicle_record:
+                                    event_photo_id = self.on_vehicle_record(str(filename), date)
+                                    if event_photo_id is None:
+                                        LOGGER.error("Fehler beim anlegen des speicherpfades in Datenbank %s", filename)
+                                    elif self.on_vehicle_link:
+                                        self.on_vehicle_link(event_photo_id, event_vehicle_id)
+                            else:
+                                LOGGER.error("Felhler Bild konnte nicht gespeichert werden unter: %s", filename)
 
-                            self.obj_tracker[track_id]["counter"] = True
-                            if self.recording_enabled:
-                                date = f"{datetime.now():%Y-%m-%d_%H-%M-%S_%f}"
-                                filename = Path(self.recording_dir) / (f"{date}_{track_id}.png")
-                                if cv2.imwrite(str(filename), im0):
-                                    LOGGER.info("Fahrzeug aufgenommen: %s", filename)
-                                    if self.on_vehicle_record:
-                                        event_photo_id = self.on_vehicle_record(str(filename), date)
-                                        if event_photo_id is None:
-                                            LOGGER.error("Fehler beim anlegen des speicherpfades in Datenbank %s", filename)
-                                        elif self.on_vehicle_link:
-                                            self.on_vehicle_link(event_photo_id, event_vehicle_id)
-                                else:
-                                    LOGGER.error("Felhler Bild konnte nicht gespeichert werden unter: %s", filename)
-
-                        else:
-                            self.obj_tracker[track_id]["counter"] = True
-
-                    self.obj_tracker[track_id]["distance"] = pixels_distance
-
-            distance.append(pixels_distance)
+            distance.append(self.obj_tracker[track_id]["distance"])
             annotator.box_label(
                 box,
                 color=colors(int(clss), True),
                 label=self.adjust_box_label(clss, conf, track_id),
             )
-            annotator.plot_distance_and_line(pixels_distance, centroid, line_point)
+            annotator.plot_distance_and_line(self.obj_tracker[track_id]["distance"], centroid, self.obj_tracker[track_id]["line_point"])
 
         plot_im = annotator.result()
 

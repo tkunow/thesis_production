@@ -7,6 +7,12 @@ class Point:
         self.x: int = x
         self.y: int = y
 
+    def __str__(self) -> str:
+        return f"({self.x}, {self.y})"
+
+    def __repr__(self) -> str:
+        return f"({self.x}, {self.y})"
+
 class Line:
     def __init__(self, point1: Point, point2: Point):
         self.point1: Point = point1
@@ -14,6 +20,12 @@ class Line:
 
     def get_length(self) -> float:
         return dist_p2p(self.point1, self.point2)
+
+    def __str__(self) -> str:
+        return f"({self.point1.x}, {self.point1.y}), {self.point2.x}, {self.point2.y}"
+
+    def __repr__(self) -> str:
+        return f"(({self.point1.x}, {self.point1.y}), ({self.point2.x}, {self.point2.y}))"
 
 class Rectangle:
     def __init__(self, up_left: Point, bottom_right: Point):

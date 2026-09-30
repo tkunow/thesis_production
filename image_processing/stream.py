@@ -84,7 +84,7 @@ class StreamView:
             on_vehicle_save=self._save_vehicle,
             on_vehicle_link=self.event_writer.link_vehicle_to_photo,
             on_vehicle_record=self._record_photo,
-             classes=[2],  # VisDrone class 3 = car
+            #classes=[2],  # VisDrone class 3 = car
         )
 
         self.vehicle_counter.track_add_args["rect"] = False

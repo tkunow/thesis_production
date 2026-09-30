@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from stream import StreamView
+from counter import TriggerMechanism
 from persistence import EventReader
 from custom_types import Line, Point, Rectangle
 
@@ -39,6 +40,8 @@ class LineConfig(BaseModel):
     line_start_y: int
     line_end_x: int
     line_end_y: int
+    threshold: int
+    mechanism: int
 
 class RoiConfig(BaseModel):
     roi_left_up_x: int
@@ -70,10 +73,6 @@ class TrackingModel(BaseModel):
 
 class TriggerLine(LineConfig):
     id: int
-    threshold: int
-
-class TriggerThreshold(BaseModel):
-    threshold: int = Field(ge=1)
 
 class Roi(RoiConfig):
     id: int
@@ -256,7 +255,7 @@ async def get_triggerline() -> TriggerLine:
     return await asyncio.to_thread(event_reader.get_trigger)
 
 @app.put("/api/settings/triggerline", response_model=TriggerLine)
-async def update_triggerline(config: LineConfig) -> TriggerLine:
+async def update_triggerline(config: TriggerLine) -> TriggerLine:
     if stream_view is None:
         raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
 
@@ -268,29 +267,15 @@ async def update_triggerline(config: LineConfig) -> TriggerLine:
         Line(
             Point(trigger["line_start_x"], trigger["line_start_y"]),
             Point(trigger["line_end_x"], trigger["line_end_y"])
-        )
+        ),
+        trigger["threshold"],
+        TriggerMechanism(trigger["mechanism"])
     )
 
     return await asyncio.to_thread(
         stream_view.event_writer.save_triggerline,
         trigger,
     )
-
-@app.put("/api/settings/triggerline/threshold", response_model=TriggerThreshold)
-async def update_triggerthreshold(config: TriggerThreshold) -> TriggerThreshold:
-    if stream_view is None:
-        raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
-
-    trigger = config.model_dump()
-
-    LOGGER.info("Line threshold: %s", trigger)
-
-    result = await asyncio.to_thread(
-        stream_view.event_writer.save_trigger_threshold,
-        trigger,
-    )
-    stream_view.vehicle_counter.trigger_threshold = result["threshold"]
-    return result
 
 @app.post("/api/settings/triggerline/show", response_model=ControllerConfig)
 async def get_trigger_show() -> ControllerConfig:

@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS trigger (
     line_start_y INTEGER NOT NULL DEFAULT 10,
     line_end_x INTEGER NOT NULL DEFAULT 310,
     line_end_y INTEGER NOT NULL DEFAULT 110,
-    threshold INTEGER NOT NULL DEFAULT 10
+    threshold INTEGER NOT NULL DEFAULT 10,
+    mechanism INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS roi (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -83,7 +84,8 @@ LEFT JOIN photo AS p ON p.id == pve.photo_id
 ORDER BY v.detected_at DESC;
 INSERT OR REPLACE INTO model (id, name, path) 
 VALUES 
-    (1, "visdrone", "models/visdrone.pt");
+    (1, "visdrone", "models/visdrone.pt"),
+    (2, "default", "models/yolo26n.pt");
 INSERT OR REPLACE INTO tracker (id, name, path) 
 VALUES 
     (1, "deepocsort", "tracker/deepocsort.yaml"),

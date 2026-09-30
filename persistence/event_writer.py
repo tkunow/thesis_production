@@ -80,18 +80,6 @@ class EventWriter:
             initialize_schema(connection)
         return self._execute(operation)
 
-    def save_trigger_threshold(self, config: dict[str, int]) -> dict[str, int]:
-        def operation(connection):
-            connection.execute(
-                """ UPDATE trigger
-                    SET threshold=?
-                    WHERE id == (SELECT trigger_line FROM settings)
-                """,
-                (config["threshold"],),
-            )
-            return {"threshold": config["threshold"]}
-        return self._execute(operation)
-
     def save_triggerline(self, config: dict[str, int]) -> dict[str, int]:
         def operation(connection):
             try:
@@ -101,11 +89,13 @@ class EventWriter:
                             line_start_x=?, 
                             line_start_y=?, 
                             line_end_x=?, 
-                            line_end_y=?
+                            line_end_y=?,
+                            threshold=?,
+                            mechanism=?
                         WHERE id == (SELECT trigger_line FROM settings)
                         RETURNING *
                     """,
-                    (config["line_start_x"], config["line_start_y"], config["line_end_x"], config["line_end_y"])
+                    (config["line_start_x"], config["line_start_y"], config["line_end_x"], config["line_end_y"], config["threshold"], config["mechanism"])
                 ).fetchone()
                 LOGGER.info("Neue Triggerlinie bei Start (%s, %s) Ende (%s, %s)", row["line_start_x"], row["line_start_y"], row["line_end_x"], row["line_end_y"])
                 return dict(row)

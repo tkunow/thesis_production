@@ -78,7 +78,7 @@ class EventReader:
                     	t.id AS tracker_id, t.name AS tracker_name, t.path AS tracker_path,
                     	tg.id AS trigger_id, tg.line_start_x, tg.line_start_y, tg.line_end_x, tg.line_end_y, tg.threshold, tg.mechanism,
                     	r.id AS roi_id, r.roi_left_up_x, r.roi_left_up_y, r.roi_right_down_x, r.roi_right_down_y,
-                        st.id AS source_id, st.stream_source, st.fps, st,width, st.height 
+                        st.id AS source_id, st.stream_source, st.fps, st.width, st.height 
                     FROM settings AS s
                     LEFT JOIN model AS m on m.id == s.current_model
                     LEFT JOIN tracker AS t on t.id == s.current_tracker

@@ -103,6 +103,7 @@ VALUES
     (6, "tracktrack", "tracker/tracktrack.yaml");
 INSERT OR IGNORE INTO trigger (id) VALUES (1);
 INSERT OR IGNORE INTO roi (id) VALUES (1);
+INSERT OR IGNORE INTO stream (id) VALUES (1);
 INSERT OR IGNORE INTO settings (id) VALUES (1);
 """
 

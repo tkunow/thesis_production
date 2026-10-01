@@ -80,7 +80,7 @@ class Roi(RoiConfig):
 class Stream(BaseModel):
     id: int
     source: str
-    fps: int
+    fps: int | None
     width: int
     height: int
 
@@ -260,6 +260,22 @@ async def get_settings() -> Settings:
 @app.get("/api/settings/triggerline", response_model=TriggerLine)
 async def get_triggerline() -> TriggerLine:
     return await asyncio.to_thread(event_reader.get_trigger)
+
+@app.put("/api/settings/stream", response_model=Stream)
+async def update_video_source(config: Stream) -> Stream:
+    if stream_view is None:
+        raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
+
+    stream = config.model_dump()
+
+    LOGGER.info("Stream config: %s", stream)
+
+    # TODO: set new stream config in StreamView/ Counter/ FrameProcessing
+
+    return await asyncio.to_thread(
+        stream_view.event_writer.save_stream_config,
+        stream,
+    )
 
 @app.put("/api/settings/triggerline", response_model=TriggerLine)
 async def update_triggerline(config: TriggerLine) -> TriggerLine:

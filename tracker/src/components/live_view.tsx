@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 
 import FrameCanvas from './Canvas';
 import Button from './Button';
-import type { LineConfig, RoiConfig, VideoConfig } from './types/video';
+import type { LineConfig, RoiConfig, StreamConfig, VideoConfig } from './types/video';
 
 interface StatProps{
     label: string;
@@ -182,21 +182,16 @@ export default function LiveView(){
         const controller = new AbortController();
         const loadConfig = async () => {
             try {
-                const [lineResponse, roiResponse] = await Promise.all([
-                    fetch('/api/settings/triggerline', { signal: controller.signal }),
-                    fetch('/api/settings/roi', { signal: controller.signal }),
-                ]);
-                if (!lineResponse.ok) throw new Error(`HTTP ${lineResponse.status}`);
-                if (!roiResponse.ok) throw new Error(`HTTP ${roiResponse.status}`);
-                const [line, roiRect]: [LineConfig, RoiConfig] = await Promise.all([
-                    lineResponse.json(),
-                    roiResponse.json(),
-                ]);
-                if (!controller.signal.aborted) setVideoConfig({ line, roiRect });
+                const response = await fetch('/api/settings', { signal: controller.signal });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const result: { trigger: LineConfig; roi: RoiConfig; stream: StreamConfig } = await response.json();
+                if (!controller.signal.aborted) {
+                    setVideoConfig({ line: result.trigger, roiRect: result.roi, stream: result.stream });
+                }
             } catch (error) {
                 if (!controller.signal.aborted) {
-                    console.error('Video-Konfiguration konnte nicht geladen werden', error);
-                    setConfigError('Linie und ROI konnten nicht geladen werden.');
+                    console.error('Einstellungen konnten nicht geladen werden', error);
+                    setConfigError('Einstellungen konnten nicht geladen werden');
                 }
             }
         };
@@ -207,6 +202,7 @@ export default function LiveView(){
     const [online, setOnline] = useState(false);
     const [showTrigger, setShowTrigger] = useState(false);
     const [showRoi, setShowRoi] = useState(false);
+    const [tracking_fps, setTrackingFPS] = useState<number | null>(null);
     const [showDebug, setShowDebug] = useState(false);
     const [recordingEnabled, setRecordingEnabled] = useState(false);
 
@@ -251,6 +247,7 @@ export default function LiveView(){
                 setRecordingEnabled(status.recording_enabled);
                 setShowTrigger(status.show_trigger);
                 setShowRoi(status.show_roi);
+                setTrackingFPS(status.tracking_fps ?? null);
             } catch {
                 setOnline(false);
             }
@@ -266,9 +263,12 @@ export default function LiveView(){
         <>
             <div className='flex h-full min-h-0 flex-col px-5'>
                 <div className='flex w-full shrink-0 px-2 py-3 border-slate-600 border-x-2 border-b-2 rounded-b-lg'>
-                    <div className='flex mx-1 my-auto'>
-                        <p className='mx-2'>FPS: 10</p>
-                        <p className='mx-2'>Auflösung (640x320)</p>
+                    <div className='mx-1 my-auto'>
+                        <p className='mx-2 text-sm'>{videoConfig?.stream.source || '-'}</p>
+                        <div className='flex'>
+                            <p className='mx-2'>Stream FPS: {videoConfig?.stream.fps || '-'} | Verarbeitungs FPS: {tracking_fps?.toFixed(1) || '-'}</p>
+                            <p className='mx-2'>Auflösung: {videoConfig?.stream.width || '-'}x{videoConfig?.stream.height || '-'}</p>
+                        </div>
                     </div>
                     <div className='flex mx-auto'>
                         <Button onClick={activateShowTrigger} disabled={!online}>

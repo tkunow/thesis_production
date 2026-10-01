@@ -34,6 +34,7 @@ class ControllerStatus(StatusConfig):
     recording_enabled: bool
     show_trigger: bool
     show_roi: bool
+    tracking_fps: float | None
 
 class LineConfig(BaseModel):
     line_start_x: int
@@ -77,13 +78,20 @@ class TriggerLine(LineConfig):
 class Roi(RoiConfig):
     id: int
 
-class Settings(BaseModel):
+class Stream(BaseModel):
+    id: int
     source: str
+    fps: int | None
+    width: int
+    height: int
+
+class Settings(BaseModel):
     backup_path: str
     photo_path: str
     loglevel: int
     trigger_active: int
     roi_active: int
+    stream: Stream
     current_model: DetectionModel
     current_tracker: TrackingModel
     trigger: TriggerLine
@@ -181,10 +189,10 @@ async def lifespan(_: FastAPI):
     def publish_frame(frame: bytes) -> None:
         asyncio.run_coroutine_threadsafe(frames.update(frame), loop)
 
-    # TODO: use DB entry as default
+    settings = await asyncio.to_thread(event_reader.get_settings)
     stream_view = StreamView(
-        source_url="rtsp://rstpUser:1B9p27HXwgAH1H@192.168.1.64:554/Streaming/channels/102",
         on_frame=publish_frame,
+        settings=settings,
         reconnect_delay=float(os.getenv("RECONNECT_DELAY", "3")),
         database_path=database_path,
     )
@@ -212,6 +220,7 @@ async def status() -> ControllerStatus:
         recording_enabled=stream_view.vehicle_counter.recording_enabled if stream_view else False,
         show_trigger=bool(await asyncio.to_thread(event_reader.get_trigger_active)),
         show_roi=bool(await asyncio.to_thread(event_reader.get_roi_active)),
+        tracking_fps=stream_view.get_tracking_fps() if stream_view else None,
     )
 
 # TODO: check Database, check video stream
@@ -250,9 +259,21 @@ async def get_vehicle_image(vehicle_id: int) -> FileResponse:
 async def get_settings() -> Settings:
     return await asyncio.to_thread(event_reader.get_settings)
 
-@app.get("/api/settings/triggerline", response_model=TriggerLine)
-async def get_triggerline() -> TriggerLine:
-    return await asyncio.to_thread(event_reader.get_trigger)
+@app.put("/api/settings/stream", response_model=Stream)
+async def update_video_source(config: Stream) -> Stream:
+    if stream_view is None:
+        raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
+
+    stream = config.model_dump()
+
+    LOGGER.info("Stream config: %s", stream)
+
+    # TODO: set new stream config in StreamView/ Counter/ FrameProcessing
+
+    return await asyncio.to_thread(
+        stream_view.event_writer.save_stream_config,
+        stream,
+    )
 
 @app.put("/api/settings/triggerline", response_model=TriggerLine)
 async def update_triggerline(config: TriggerLine) -> TriggerLine:
@@ -284,10 +305,6 @@ async def get_trigger_show() -> ControllerConfig:
     await asyncio.to_thread(stream_view.event_writer.set_trigger_show, int(not bool(show)),)
 
     return ControllerConfig(status="ok", msg=f"trigger show changed to {not bool(show)}",  enabled=(not bool(show)))
-
-@app.get("/api/settings/roi", response_model=Roi)
-async def get_roi() -> Roi:
-    return await asyncio.to_thread(event_reader.get_roi)
 
 @app.put("/api/settings/roi", response_model=Roi)
 async def update_roi(config: RoiConfig) -> Roi:
@@ -436,12 +453,3 @@ if frontend.exists():
         if path and requested.is_relative_to(frontend.resolve()) and requested.is_file():
             return FileResponse(requested)
         return FileResponse(frontend / "index.html")
-
-#@app.get("/api/status")
-#async def status() -> dict:
-#    age = time.time() - frames.updated_at if frames.updated_at else None
-#    return {
-#        "ready": age is not None and age < 5,
-#        "frame_age_seconds": age,
-#        "tracking_enabled": stream_view.tracker_enabled if stream_view else False,
-#    }

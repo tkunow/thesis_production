@@ -190,6 +190,7 @@ class VehicleCounter(BaseSolution):
                  recording_dir: str | Path,
                  recording_enable: bool = True,
                  threshold: int = 20,
+                 mechanism: TriggerMechanism = TriggerMechanism.ORIENTATION,
                  on_vehicle_save: Callable[[int, str, float], int | None] | None = None,
                  on_vehicle_link: Callable[[int, int], int | None] | None = None,
                  on_vehicle_record: Callable[[str, str], int | None] | None = None,
@@ -204,20 +205,22 @@ class VehicleCounter(BaseSolution):
         self.on_vehicle_record = on_vehicle_record
         self.trigger_threshold = threshold
 
-        self.vehicle_trigger = TriggerContext(TriggerOriantation(self.trigger_line))
+        self.vehicle_trigger = TriggerContext(self._set_trigger_mechanism(mechanism))
         self.obj_tracker: dict[int, Any] = {}
 
     def set_trigger_line(self, trigger_line: Line, threshold: int, mechanism: TriggerMechanism) -> None:
         self.trigger_line = trigger_line
         self.trigger_threshold = threshold
+        self.vehicle_trigger.triggerline = self._set_trigger_mechanism(mechanism)
+        LOGGER.info("Änderung in Trigger gespeichert")
 
+    def _set_trigger_mechanism(self, mechanism: TriggerMechanism) -> TriggerLine:
         if mechanism is TriggerMechanism.AREA:
-            self.vehicle_trigger.triggerline = TriggerArea(self.trigger_line, self.trigger_threshold)
+            return TriggerArea(self.trigger_line, self.trigger_threshold)
         elif mechanism is TriggerMechanism.ORIENTATION:
-            self.vehicle_trigger.triggerline = TriggerOriantation(self.trigger_line)
+            return TriggerOriantation(self.trigger_line)
         else:
             LOGGER.error("Trigger konnte nicht getauscht werden, unbekannter Trigger")
-        LOGGER.info("Änderung in Trigger gespeichert")
 
     def set_recording_state(self, enabled: bool | None = None) -> bool:
         new_state = not self.recording_enabled if enabled is None else enabled

@@ -80,6 +80,27 @@ class EventWriter:
             initialize_schema(connection)
         return self._execute(operation)
 
+    def save_stream_config(self, config: dict[str, Any]) -> dict[str, Any]:
+        def operation(connection):
+            try:
+                row = connection.execute(
+                    """ UPDATE stream
+                        SET 
+                            stream_source=?,
+                            height=?,
+                            width=?,
+                            fps=?
+                        WHERE id == 1
+                        RETURNING id, stream_source AS source, width, height, fps
+                    """,
+                    (config["source"], config["height"], config["width"], config["fps"])
+                ).fetchone()
+                LOGGER.info("Neu Stream Konfiguration gespeichert")
+                return dict(row)
+            except:
+                LOGGER.exception("Stream Konfiguration konnte nicht gespeichert werden")
+        return self._execute(operation)
+
     def save_triggerline(self, config: dict[str, int]) -> dict[str, int]:
         def operation(connection):
             try:

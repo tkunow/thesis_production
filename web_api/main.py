@@ -451,12 +451,3 @@ if frontend.exists():
         if path and requested.is_relative_to(frontend.resolve()) and requested.is_file():
             return FileResponse(requested)
         return FileResponse(frontend / "index.html")
-
-#@app.get("/api/status")
-#async def status() -> dict:
-#    age = time.time() - frames.updated_at if frames.updated_at else None
-#    return {
-#        "ready": age is not None and age < 5,
-#        "frame_age_seconds": age,
-#        "tracking_enabled": stream_view.tracker_enabled if stream_view else False,
-#    }

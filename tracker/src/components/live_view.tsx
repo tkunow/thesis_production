@@ -261,9 +261,12 @@ export default function LiveView(){
         <>
             <div className='flex h-full min-h-0 flex-col px-5'>
                 <div className='flex w-full shrink-0 px-2 py-3 border-slate-600 border-x-2 border-b-2 rounded-b-lg'>
-                    <div className='flex mx-1 my-auto'>
-                        <p className='mx-2'>FPS: 10</p>
-                        <p className='mx-2'>Auflösung (640x320)</p>
+                    <div className='mx-1 my-auto'>
+                        <p className='mx-2 text-sm'>{videoConfig?.stream.source || '-'}</p>
+                        <div className='flex'>
+                            <p className='mx-2'>FPS: {videoConfig?.stream.fps || '-'}</p>
+                            <p className='mx-2'>Auflösung: {videoConfig?.stream.width || '-'}x{videoConfig?.stream.height || '-'}</p>
+                        </div>
                     </div>
                     <div className='flex mx-auto'>
                         <Button onClick={activateShowTrigger} disabled={!online}>

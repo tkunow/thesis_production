@@ -130,17 +130,6 @@ class EventReader:
                     },
                 }
 
-    def get_trigger(self) -> dict[str, int]:
-        with self._connect() as connection:
-            row = connection.execute(
-                """ SELECT t.id, t.line_start_x, t.line_start_y, t.line_end_x, t.line_end_y, t.threshold, t.mechanism
-                    FROM settings
-                    LEFT JOIN trigger AS t on settings.trigger_line = t.id
-                    WHERE settings.id == 1
-                """
-            ).fetchone()
-            return dict(row)
-
     def get_trigger_active(self) -> int:
         with self._connect() as connection:
             row = connection.execute(
@@ -149,17 +138,6 @@ class EventReader:
                 """
             ).fetchone()
             return int(dict(row)["trigger_active"])
-
-    def get_roi(self) -> dict[str, int]:
-        with self._connect() as connection:
-            row = connection.execute(
-                """ SELECT r.id, r.roi_left_up_x, r.roi_left_up_y, r.roi_right_down_x, r.roi_right_down_y
-                    FROM settings
-                    INNER JOIN roi AS r on settings.roi = r.id
-                    WHERE settings.id == 1
-                """
-            ).fetchone()
-            return dict(row)
 
     def get_roi_active(self) -> int:
         with self._connect() as connection:

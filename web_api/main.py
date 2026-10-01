@@ -188,10 +188,10 @@ async def lifespan(_: FastAPI):
     def publish_frame(frame: bytes) -> None:
         asyncio.run_coroutine_threadsafe(frames.update(frame), loop)
 
-    # TODO: use DB entry as default
+    settings = await asyncio.to_thread(event_reader.get_settings)
     stream_view = StreamView(
-        source_url="rtsp://rstpUser:1B9p27HXwgAH1H@192.168.1.64:554/Streaming/channels/102",
         on_frame=publish_frame,
+        settings=settings,
         reconnect_delay=float(os.getenv("RECONNECT_DELAY", "3")),
         database_path=database_path,
     )
@@ -257,10 +257,6 @@ async def get_vehicle_image(vehicle_id: int) -> FileResponse:
 async def get_settings() -> Settings:
     return await asyncio.to_thread(event_reader.get_settings)
 
-@app.get("/api/settings/triggerline", response_model=TriggerLine)
-async def get_triggerline() -> TriggerLine:
-    return await asyncio.to_thread(event_reader.get_trigger)
-
 @app.put("/api/settings/stream", response_model=Stream)
 async def update_video_source(config: Stream) -> Stream:
     if stream_view is None:
@@ -307,10 +303,6 @@ async def get_trigger_show() -> ControllerConfig:
     await asyncio.to_thread(stream_view.event_writer.set_trigger_show, int(not bool(show)),)
 
     return ControllerConfig(status="ok", msg=f"trigger show changed to {not bool(show)}",  enabled=(not bool(show)))
-
-@app.get("/api/settings/roi", response_model=Roi)
-async def get_roi() -> Roi:
-    return await asyncio.to_thread(event_reader.get_roi)
 
 @app.put("/api/settings/roi", response_model=Roi)
 async def update_roi(config: RoiConfig) -> Roi:

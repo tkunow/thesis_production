@@ -6,19 +6,18 @@ import time
 from uuid import uuid4
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
 
-from counter import VehicleCounter
+from counter import VehicleCounter, TriggerMechanism
 from persistence import EventWriter, EventReader
 from custom_types import Line, Point, Rectangle
 from preprocessing import FrameProcessing
 from model import PrepareModel
 
 LOGGER = logging.getLogger("image-processing")
-IMGSZ = (384,640)
-#IMGSZ = (192, 320)
 BASE_DIR = Path(__file__).resolve().parent
 
 
@@ -34,12 +33,12 @@ class StreamView:
     """Reads and JPEG-encodes one camera stream."""
 
     def __init__(self,
-                 source_url: str,
                  on_frame: Callable[[bytes], None],
+                 settings: dict[str, Any],
                  reconnect_delay: float = 3,
                  database_path: str | Path = "data/tracker.db",
                  ) -> None:
-        self.source_url = source_url
+        self.settings = settings
         self.on_frame = on_frame
         self.jpeg_quality = 80
         self.reconnect_delay = reconnect_delay
@@ -51,20 +50,19 @@ class StreamView:
         self._tracking_frame = None
         self._tracker_lock = threading.Lock()
 
-        self._event_reader = EventReader(database_path)
         self.event_writer.start()
 
-        trigger = self._event_reader.get_trigger()
-        roi = self._event_reader.get_roi()
-
         self.model = PrepareModel(
-            name=self._event_reader.get_current_model()["name"],
-            path=resolve_asset_path(self._event_reader.get_current_model()["path"]),
+            name=self.settings["current_model"]["name"],
+            path=resolve_asset_path(self.settings["current_model"]["path"]),
         )
 
         self.frame_processing = FrameProcessing(
-            imgsz=IMGSZ,
-            roi=Rectangle(Point(roi["roi_left_up_x"], roi["roi_left_up_y"]), Point(roi["roi_right_down_x"], roi["roi_right_down_y"]))
+            imgsz=(self.settings["stream"]["height"], self.settings["stream"]["width"]),
+            roi=Rectangle(
+                Point(self.settings["roi"]["roi_left_up_x"], self.settings["roi"]["roi_left_up_y"]),
+                Point(self.settings["roi"]["roi_right_down_x"], self.settings["roi"]["roi_right_down_y"])
+            )
         )
         self.model.export_model((
             self.frame_processing.roi.get_height(),
@@ -73,14 +71,15 @@ class StreamView:
 
         self.vehicle_counter = VehicleCounter(
             model=self.model.get_model(),
-            tracker=resolve_asset_path(self._event_reader.get_current_tracker()["path"]),
+            tracker=resolve_asset_path(self.settings["current_tracker"]["path"]),
             show=False,
             imgsz=self.model.imgsz,
             verbose=False,
             conf=0.6,
-            trigger_line=Line(Point(trigger["line_start_x"], trigger["line_start_y"]), Point(trigger["line_end_x"], trigger["line_end_y"])),
-            recording_dir=self._event_reader.get_recording_setting()["photo_path"],
-            threshold=trigger["threshold"],
+            trigger_line=Line(Point(self.settings["trigger"]["line_start_x"], self.settings["trigger"]["line_start_y"]), Point(self.settings["trigger"]["line_end_x"], self.settings["trigger"]["line_end_y"])),
+            recording_dir=self.settings["photo_path"],
+            threshold=self.settings["trigger"]["threshold"],
+            mechanism=TriggerMechanism(self.settings["trigger"]["mechanism"]),
             on_vehicle_save=self._save_vehicle,
             on_vehicle_link=self.event_writer.link_vehicle_to_photo,
             on_vehicle_record=self._record_photo,
@@ -191,9 +190,9 @@ class StreamView:
         tracking_thread.start()
         while not self._stop_event.is_set():
             try:
-                self._capture = cv2.VideoCapture(self.source_url)
+                self._capture = cv2.VideoCapture(self.settings["stream"]["source"])
                 if not self._capture.isOpened():
-                    LOGGER.error("Videoquelle konnte nicht geoeffnet werden: %s", self.source_url)
+                    LOGGER.error("Videoquelle konnte nicht geoeffnet werden: %s", self.settings["stream"]["source"])
 
                 LOGGER.info("Videoquelle verbunden")
                 last_preview_at = float("-inf")

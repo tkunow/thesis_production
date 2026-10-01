@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react"
 
-import ViewElement from "./Viewelement"
 import ViewNav from "./Viewnav";
 import Button from "./Button"
 import Logger from "./Logger";
@@ -163,40 +162,13 @@ function ProtocolView(){
     )
 }
 
-function SaveView(){
-    return (
-        <p>Sicherheit</p>
-    )
-}
-
 export default function SavetyView() {
-    const [option, setOption] = useState<SavetyViewOptions>("maintenance")
 
     return (
-        <ViewElement barElement={
-            <>
-                <li className="mb-5">
-                    <Button onClick={() => setOption("maintenance")}>Wartung</Button>
-                </li>
-                <li className="mb-5">
-                    <Button onClick={() => setOption("savety")}>Sicherheit</Button>
-                </li>
-            </>
-        }
-        viewElement={
-            <div className="text-black">
-                {handleViewChange(option)}
-            </div>
-            } />
+        <MaintenanceView />
     )
 }
 
-function handleViewChange(view: SavetyViewOptions){
-    if (view === "maintenance")
-        return <MaintenanceView />
-    else if (view === "savety")
-        return <SaveView />
-}
 function handleNavChange(nav: MainenanceOptions){
     if (nav === "restart")
         return <RestartView />

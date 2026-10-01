@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 
 import FrameCanvas from './Canvas';
 import Button from './Button';
-import type { LineConfig, RoiConfig, VideoConfig } from './types/video';
+import type { LineConfig, RoiConfig, StreamConfig, VideoConfig } from './types/video';
 
 interface StatProps{
     label: string;
@@ -182,21 +182,16 @@ export default function LiveView(){
         const controller = new AbortController();
         const loadConfig = async () => {
             try {
-                const [lineResponse, roiResponse] = await Promise.all([
-                    fetch('/api/settings/triggerline', { signal: controller.signal }),
-                    fetch('/api/settings/roi', { signal: controller.signal }),
-                ]);
-                if (!lineResponse.ok) throw new Error(`HTTP ${lineResponse.status}`);
-                if (!roiResponse.ok) throw new Error(`HTTP ${roiResponse.status}`);
-                const [line, roiRect]: [LineConfig, RoiConfig] = await Promise.all([
-                    lineResponse.json(),
-                    roiResponse.json(),
-                ]);
-                if (!controller.signal.aborted) setVideoConfig({ line, roiRect });
+                const response = await fetch('/api/settings', { signal: controller.signal });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const result: { trigger: LineConfig; roi: RoiConfig; stream: StreamConfig } = await response.json();
+                if (!controller.signal.aborted) {
+                    setVideoConfig({ line: result.trigger, roiRect: result.roi, stream: result.stream });
+                }
             } catch (error) {
                 if (!controller.signal.aborted) {
-                    console.error('Video-Konfiguration konnte nicht geladen werden', error);
-                    setConfigError('Linie und ROI konnten nicht geladen werden.');
+                    console.error('Einstellungen konnten nicht geladen werden', error);
+                    setConfigError('Einstellungen konnten nicht geladen werden');
                 }
             }
         };

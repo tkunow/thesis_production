@@ -16,9 +16,18 @@ export interface RoiConfig {
     id: number;
 }
 
+export interface StreamConfig {
+    source: string;
+    fps: number;
+    width: number;
+    height: number;
+    id: number;
+}
+
 export interface VideoConfig {
     line: LineConfig;
     roiRect: RoiConfig;
+    stream: StreamConfig;
 }
 
 export interface OverlayVisibility {

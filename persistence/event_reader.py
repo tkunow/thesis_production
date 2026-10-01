@@ -77,23 +77,31 @@ class EventReader:
                     	m.id AS model_id, m.name AS model_name, m.path AS model_path,
                     	t.id AS tracker_id, t.name AS tracker_name, t.path AS tracker_path,
                     	tg.id AS trigger_id, tg.line_start_x, tg.line_start_y, tg.line_end_x, tg.line_end_y, tg.threshold, tg.mechanism,
-                    	r.id AS roi_id, r.roi_left_up_x, r.roi_left_up_y, r.roi_right_down_x, r.roi_right_down_y
+                    	r.id AS roi_id, r.roi_left_up_x, r.roi_left_up_y, r.roi_right_down_x, r.roi_right_down_y,
+                        st.id AS source_id, st.stream_source, st.fps, st,width, st.height 
                     FROM settings AS s
                     LEFT JOIN model AS m on m.id == s.current_model
                     LEFT JOIN tracker AS t on t.id == s.current_tracker
                     LEFT JOIN trigger AS tg on tg.id == s.trigger_line
                     LEFT JOIN roi AS r on r.id == s.roi
+                    LEFT JOIN stream AS st on st.id == s.source
                     WHERE s.id == 1
                 """
             ).fetchone()
             return {
-                    "source": setting["source"],
                     "backup_path": setting["backup_path"],
                     "photo_path": setting["photo_path"],
                     "loglevel": setting["loglevel"],
                     "log_path": setting["log_path"],
                     "trigger_active": setting["trigger_active"],
                     "roi_active": setting["roi_active"],
+                    "stream": {
+                        "id": setting["source_id"],
+                        "source": setting["stream_source"],
+                        "fps": setting["fps"],
+                        "width": setting["width"],
+                        "height": setting["height"],
+                    },
                     "current_model": {
                         "id": setting["model_id"],
                         "name": setting["model_name"],
@@ -226,16 +234,6 @@ class EventReader:
         with self._connect() as connection:
             row = connection.execute(
                 """SELECT photo_path
-                    FROM settings
-                    WHERE id == 1
-                """
-            ).fetchone()
-            return dict(row)
-
-    def get_source_setting(self) -> dict[str, str]:
-        with self._connect() as connection:
-            row = connection.execute(
-                """SELECT source
                     FROM settings
                     WHERE id == 1
                 """

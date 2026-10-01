@@ -77,13 +77,20 @@ class TriggerLine(LineConfig):
 class Roi(RoiConfig):
     id: int
 
-class Settings(BaseModel):
+class Stream(BaseModel):
+    id: int
     source: str
+    fps: int
+    width: int
+    height: int
+
+class Settings(BaseModel):
     backup_path: str
     photo_path: str
     loglevel: int
     trigger_active: int
     roi_active: int
+    stream: Stream
     current_model: DetectionModel
     current_tracker: TrackingModel
     trigger: TriggerLine

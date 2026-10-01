@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS photo_vehicle_events (
 );
 CREATE TABLE IF NOT EXISTS settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
-    source TEXT NOT NULL DEFAULT 'rtsp://rstpUser:1B9p27HXwgAH1H@192.168.1.64:554/Streaming/channels/102',
+    source INTEGER NOT NULL REFERENCES stream(id) DEFAULT 1,
     current_model INTEGER NOT NULL REFERENCES model(id) DEFAULT 1,
     current_tracker INTEGER NOT NULL REFERENCES tracker(id) DEFAULT 2,
     backup_path TEXT NOT NULL DEFAULT backup,
@@ -67,6 +67,13 @@ CREATE TABLE IF NOT EXISTS tracker (
     path TEXT NOT NULL,
     UNIQUE(name, path)
 );
+CREATE TABLE IF NOT EXISTS stream (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    stream_source TEXT NOT NULL DEFAULT 'rtsp://rstpUser:1B9p27HXwgAH1H@192.168.1.64:554/Streaming/channels/102',
+    fps INTEGER,
+    width INTEGER NOT NULL DEFAULT 640,
+    height INTEGER NOT NULL DEFAULT 384
+);
 CREATE INDEX IF NOT EXISTS idx_vehicle_events_detected_at ON vehicle_events(detected_at);
 DROP VIEW IF EXISTS vehicle_count;
 CREATE VIEW vehicle_count AS
@@ -99,8 +106,8 @@ INSERT OR IGNORE INTO roi (id) VALUES (1);
 INSERT OR IGNORE INTO settings (id) VALUES (1);
 """
 
-REQUIRED_TABLES = {"photo", "vehicle_events", "photo_vehicle_events", "settings", "model", "tracker", "trigger", "roi", "backup"}
-TABLES = ("photo_vehicle_events", "settings", "photo", "vehicle_events", "model", "tracker", "trigger", "roi", "backup")
+REQUIRED_TABLES = {"photo", "vehicle_events", "photo_vehicle_events", "settings", "model", "tracker", "trigger", "roi", "backup", "stream"}
+TABLES = ("photo_vehicle_events", "settings", "photo", "vehicle_events", "model", "tracker", "trigger", "roi", "stream", "backup")
 
 
 

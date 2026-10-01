@@ -202,6 +202,7 @@ export default function LiveView(){
     const [online, setOnline] = useState(false);
     const [showTrigger, setShowTrigger] = useState(false);
     const [showRoi, setShowRoi] = useState(false);
+    const [tracking_fps, setTrackingFPS] = useState<number | null>(null);
     const [showDebug, setShowDebug] = useState(false);
     const [recordingEnabled, setRecordingEnabled] = useState(false);
 
@@ -246,6 +247,7 @@ export default function LiveView(){
                 setRecordingEnabled(status.recording_enabled);
                 setShowTrigger(status.show_trigger);
                 setShowRoi(status.show_roi);
+                setTrackingFPS(status.tracking_fps ?? null);
             } catch {
                 setOnline(false);
             }
@@ -264,7 +266,7 @@ export default function LiveView(){
                     <div className='mx-1 my-auto'>
                         <p className='mx-2 text-sm'>{videoConfig?.stream.source || '-'}</p>
                         <div className='flex'>
-                            <p className='mx-2'>FPS: {videoConfig?.stream.fps || '-'}</p>
+                            <p className='mx-2'>Stream FPS: {videoConfig?.stream.fps || '-'} | Verarbeitungs FPS: {tracking_fps?.toFixed(1) || '-'}</p>
                             <p className='mx-2'>Auflösung: {videoConfig?.stream.width || '-'}x{videoConfig?.stream.height || '-'}</p>
                         </div>
                     </div>

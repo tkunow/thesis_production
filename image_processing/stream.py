@@ -46,9 +46,13 @@ class StreamView:
         self.event_writer = EventWriter(database_path)
         self._stop_event = threading.Event()
         self._capture: cv2.VideoCapture | None = None
+
         self._tracking_condition = threading.Condition()
         self._tracking_frame = None
         self._tracker_lock = threading.Lock()
+        self._fps_lock = threading.Lock()
+        self._tracking_fps: float | None = None
+        self._tracking_fps_updated: float | None = None
 
         self.event_writer.start()
 
@@ -114,6 +118,14 @@ class StreamView:
             self.session_id = str(uuid4())
             LOGGER.info("ROI uebernommen, Modell neu exportiert: imgsz=%s", self.model.imgsz)
 
+    def get_tracking_fps(self) -> float | None:
+        with self._fps_lock:
+            updated_at = self._tracking_fps_updated
+
+            if updated_at is None:
+                return None
+            return self._tracking_fps
+
     def _save_vehicle(self, track_id: int, vehicle_class: str, confidence: float) -> int | None:
         try:
             event_id = self.event_writer.record_vehicle(
@@ -178,7 +190,13 @@ class StreamView:
             now = time.monotonic()
             elapsed = now - fps_started_at
             if elapsed >= 1:
-                LOGGER.info("Tracking-FPS: %.2f", processed_frames / elapsed)
+                tracking_fps = processed_frames / elapsed
+
+                with self._fps_lock:
+                    self._tracking_fps = tracking_fps
+                    self._tracking_fps_updated = now
+
+                LOGGER.info("Tracking-FPS: %.2f", tracking_fps)
                 fps_started_at = now
                 processed_frames = 0
 

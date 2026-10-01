@@ -34,6 +34,7 @@ class ControllerStatus(StatusConfig):
     recording_enabled: bool
     show_trigger: bool
     show_roi: bool
+    tracking_fps: float | None
 
 class LineConfig(BaseModel):
     line_start_x: int
@@ -219,6 +220,7 @@ async def status() -> ControllerStatus:
         recording_enabled=stream_view.vehicle_counter.recording_enabled if stream_view else False,
         show_trigger=bool(await asyncio.to_thread(event_reader.get_trigger_active)),
         show_roi=bool(await asyncio.to_thread(event_reader.get_roi_active)),
+        tracking_fps=stream_view.get_tracking_fps() if stream_view else None,
     )
 
 # TODO: check Database, check video stream

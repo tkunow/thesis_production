@@ -91,9 +91,9 @@ class EventWriter:
                             width=?,
                             fps=?
                         WHERE id == 1
-                        RETURNING *
+                        RETURNING id, stream_source AS source, width, height, fps
                     """,
-                    (config["stream_source"], config["height"], config["width"], config["fps"])
+                    (config["source"], config["height"], config["width"], config["fps"])
                 ).fetchone()
                 LOGGER.info("Neu Stream Konfiguration gespeichert")
                 return dict(row)

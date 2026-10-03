@@ -1,15 +1,23 @@
 import logging
+from pathlib import Path
 
 from database.db_writer import EventWriter
 from database.db_reader import EventReader
-from database.db_gateway import DBFrontendGateway
+from database.db_gateway import DBFrontendGateway, DBProcessingGateway
+from data_struct import *
 
 LOGGER = logging.getLogger("database")
 
-class DBMapper(DBFrontendGateway):
-    def __init__(self) -> None:
-        self.writer = EventWriter()
-        self.reader = EventReader()
+class DBMapper(DBFrontendGateway, DBProcessingGateway):
+    def __init__(self, path: str | Path) -> None:
+        self.writer = EventWriter(path)
+        self.reader = EventReader(path)
+
+    def start(self) -> None:
+        self.writer.start()
+
+    def stop(self) -> None:
+        self.writer.stop()
 
     def get_settings(self) -> Settings:
         return self.reader.get_settings()
@@ -43,7 +51,7 @@ class DBMapper(DBFrontendGateway):
         if model_id < 0:
             LOGGER.error("model_id needs to be bigger than 0")
             return None
-        return self.reader.get_specific_model()
+        return self.reader.get_specific_model(model_id)
 
     def get_trackers(self) -> list[GenericModel]:
         return self.reader.get_trackers()
@@ -55,28 +63,28 @@ class DBMapper(DBFrontendGateway):
         if tracker_id < 0:
             LOGGER.error("tracker_id needs to be bigger than 0")
             return None
-        return self.get_specific_tracker(tracker_id)
+        return self.reader.get_specific_tracker(tracker_id)
 
     def set_default(self) -> None:
         self.writer.reset()
 
     def set_stream_config(self, config: Stream) -> Stream:
-        if (len(config["source"])) < 1:
-            raise SyntaxError("Es muss eine Videoquelle angebene sein")
-        if config["height"] < 1:
-            raise SyntaxError("Bildgröße darf nicht kleiner 1 sein")
-        if config["width"] < 1:
-            raise SyntaxError("Bildhöhe darf nicht kleiner 1 sein")
+        if (len(config.source)) < 1:
+            raise ValueError("Es muss eine Videoquelle angebene sein")
+        if config.height < 1:
+            raise ValueError("Bildgröße darf nicht kleiner 1 sein")
+        if config.width < 1:
+            raise ValueError("Bildhöhe darf nicht kleiner 1 sein")
 
         return self.writer.save_stream_config(config)
 
     def set_triggerline(self, config: LineConfig) -> TriggerLine:
-        if config["threshold"] < 1:
-            raise SyntaxError("Threshold muss größer 0 sein")
-        if config["mechanism"] < 1 or config["mechanism"] > 2:
-            raise SyntaxError("trigger mechanism nicht vorhanden")
-        if config["line_start_x"] - config["line_end_x"] and config["line_start_y"] - config["line_endy"]:
-            raise SyntaxError("Trigger Linie kann nicht gleichen Start und Endpunkt haben")
+        if config.threshold < 1:
+            raise ValueError("Threshold muss größer 0 sein")
+        if config.mechanism < 1 or config.mechanism > 2:
+            raise ValueError("trigger mechanism nicht vorhanden")
+        if config.line_start_x == config.line_end_x and config.line_start_y == config.line_end_y:
+            raise ValueError("Trigger Linie kann nicht gleichen Start und Endpunkt haben")
 
         return self.writer.save_triggerline(config)
 
@@ -102,7 +110,7 @@ class DBMapper(DBFrontendGateway):
 
     def set_loglevel(self, loglevel: int) -> None:
         # TODO: Loglevel definieren und checken
-        self.writer.set_loglevel(int)
+        self.writer.set_loglevel(loglevel)
 
     def set_recording_setting(self, activate: int) -> None:
         self.writer.set_recording_setting(activate)
@@ -112,7 +120,7 @@ class DBMapper(DBFrontendGateway):
         session_id: str,
         track_id: int,
         vehicle_class: str,
-        confidence: float | None = None,
+        confidence: float,
         detected_at: str | None = None
     ) -> int:
         return self.writer.record_vehicle(

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .schema import initialize_schema, TABLES
+from data_struct import GenericModel, LineConfig, Roi, RoiConfig, Stream, TriggerLine
 
 
 LOGGER = logging.getLogger("database")
@@ -51,7 +52,8 @@ class EventWriter:
                     break
                 try:
                     with connection:
-                        future.set_result(operation(connection))
+                        result = operation(connection)
+                    future.set_result(result)
                 except Exception as error:
                     future.set_exception(error)
                     LOGGER.exception("Event konnte nicht gespeichert werden")
@@ -93,7 +95,7 @@ class EventWriter:
                         WHERE id == 1
                         RETURNING id, stream_source AS source, width, height, fps
                     """,
-                    (config["source"], config["height"], config["width"], config["fps"])
+                    (config.source, config.height, config.width, config.fps)
                 ).fetchone()
                 LOGGER.info("Neu Stream Konfiguration gespeichert")
                 return Stream(
@@ -103,11 +105,12 @@ class EventWriter:
                     width=row["width"],
                     height=row["height"],
                 )
-            except:
+            except Exception:
                 LOGGER.exception("Stream Konfiguration konnte nicht gespeichert werden")
+                raise
         return self._execute(operation)
 
-    def save_triggerline(self, config: LineConfig) -> TriggerLine
+    def save_triggerline(self, config: LineConfig) -> TriggerLine:
         def operation(connection):
             try:
                 row = connection.execute(
@@ -119,23 +122,24 @@ class EventWriter:
                             line_end_y=?,
                             threshold=?,
                             mechanism=?
-                        WHERE id == (SELECT trigger_line FROM settings)
+                        WHERE id == (SELECT trigger_line FROM settings WHERE id=1)
                         RETURNING *
                     """,
-                    (config["line_start_x"], config["line_start_y"], config["line_end_x"], config["line_end_y"], config["threshold"], config["mechanism"])
+                    (config.line_start_x, config.line_start_y, config.line_end_x, config.line_end_y, config.threshold, config.mechanism)
                 ).fetchone()
                 LOGGER.info("Neue Triggerlinie bei Start (%s, %s) Ende (%s, %s)", row["line_start_x"], row["line_start_y"], row["line_end_x"], row["line_end_y"])
                 return TriggerLine(
                     id=row["id"],
                     line_start_x=row["line_start_x"],
                     line_start_y=row["line_start_y"],
-                    line_end_x=row["line_end_y"],
+                    line_end_x=row["line_end_x"],
                     line_end_y=row["line_end_y"],
-                    threshold=row["thrshold"],
+                    threshold=row["threshold"],
                     mechanism=row["mechanism"],
             )
-            except:
+            except Exception:
                 LOGGER.exception("TriggerLinie konnte nicht gespeichert werden")
+                raise
         return self._execute(operation)
 
     def set_trigger_show(self, active: int) -> None:
@@ -167,22 +171,23 @@ class EventWriter:
                             roi_left_up_y=?,
                             roi_right_down_x=?,
                             roi_right_down_y=?
-                        WHERE id == (SELECT roi FROM settings)
+                        WHERE id == (SELECT roi FROM settings WHERE id=1)
                         RETURNING *
                     """,
-                    (config["roi_left_up_x"], config["roi_left_up_y"], config["roi_right_down_x"], config["roi_right_down_y"])
+                    (config.roi_left_up_x, config.roi_left_up_y, config.roi_right_down_x, config.roi_right_down_y)
                 ).fetchone()
-                LOGGER.info("Neue Region of Interest bei Start (%s, %s) Ende (%s, %s)", config["roi_left_up_x"], config["roi_left_up_y"], config["roi_right_down_x"], config["roi_right_down_y"])
+                LOGGER.info("Neue Region of Interest bei Start (%s, %s) Ende (%s, %s)", config.roi_left_up_x, config.roi_left_up_y, config.roi_right_down_x, config.roi_right_down_y)
                 return Roi(
-                    id=row["int"],
+                    id=row["id"],
                     roi_left_up_x=row["roi_left_up_x"],
                     roi_left_up_y=row["roi_left_up_y"],
                     roi_right_down_x=row["roi_right_down_x"],
                     roi_right_down_y=row["roi_right_down_y"],
 
                 )
-            except:
+            except Exception:
                 LOGGER.exception("Region of Interest konnten nicht gespeichert werden")
+                raise
         return self._execute(operation)
 
     def set_model(self, model_id: int) -> GenericModel:
@@ -240,7 +245,7 @@ class EventWriter:
                     SET loglevel=?
                     WHERE id=1
                 """,
-                (loglevel)
+                (loglevel,)
             )
         return self._execute(operation)
 
@@ -257,7 +262,7 @@ class EventWriter:
         return self._execute(operation)
 
     def record_vehicle(self, session_id: str, track_id: int, vehicle_class: str,
-                       confidence: float | None = None, detected_at: str | None = None) -> int:
+                       confidence: float, detected_at: str | None = None) -> int:
         timestamp = detected_at or utc_now()
 
         def operation(connection):

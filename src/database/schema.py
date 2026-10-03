@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS settings (
     backup_path TEXT NOT NULL DEFAULT backup,
     photo_path TEXT NOT NULL DEFAULT photo,
     loglevel INTEGER NOT NULL DEFAULT 1,
+    recording INTEGER NOT NULL DEFAULT 1,
     log_path TEXT NOT NULL DEFAULT log,
     trigger_line INTEGER NOT NULL REFERENCES  trigger(id) DEFAULT 1,
     trigger_active INTEGER NOT NULL DEFAULT 1,
@@ -123,6 +124,8 @@ def configure_connection(connection: sqlite3.Connection) -> None:
 def initialize_schema(connection: sqlite3.Connection) -> None:
     configure_connection(connection)
     connection.executescript(SCHEMA)
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(settings)")}
+    if "recording" not in columns:
+        connection.execute("ALTER TABLE settings ADD COLUMN recording INTEGER NOT NULL DEFAULT 1")
     connection.execute("PRAGMA user_version=1")
     connection.commit()
-

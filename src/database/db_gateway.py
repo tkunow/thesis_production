@@ -252,7 +252,7 @@ class DBProcessingGateway(DBSharedGateway):
         session_id: str,
         track_id: int,
         vehicle_class: str,
-        confidence: float | None = None,
+        confidence: float,
         detected_at: str | None = None
     ) -> int:
         """ Save counting event data
@@ -261,7 +261,7 @@ class DBProcessingGateway(DBSharedGateway):
                 session_id (str):
                 track_id (int):
                 vehicle_class (str):
-                confidence (float | None):
+                confidence (float):
                 detected_at (str | None):
 
             Return:

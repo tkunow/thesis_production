@@ -73,14 +73,14 @@ class DBFrontendGateway(DBSharedGateway):
         """
 
     @abstractmethod
-    def get_specific_vehicle_event(self, vehicle_id: int) -> VehicleEvent:
+    def get_specific_vehicle_event(self, vehicle_id: int) -> VehicleEvent | None:
         """ Returns a dictonary of a counted vehicle
             
             Args:
                 vehicle_id (int): reference id for return item
 
             Return:
-                dict[id (int), detected_at (str), vehicle_class (str), confidence (float), path (str)]
+                dict[id (int), detected_at (str), vehicle_class (str), confidence (float), path (str)] | None
         """
 
     @abstractmethod
@@ -108,14 +108,14 @@ class DBFrontendGateway(DBSharedGateway):
         """
 
     @abstractmethod
-    def get_specific_model(self, model_id: int) -> GenericModel:
+    def get_specific_model(self, model_id: int) -> GenericModel | None:
         """ Return dictionay of a specific detection model
 
             Args
                 model_id (int): reference id for return item
 
             Return:
-                dict[id (int),name (str), path (str)]
+                dict[id (int),name (str), path (str)] | None
         """
 
     @abstractmethod
@@ -135,14 +135,14 @@ class DBFrontendGateway(DBSharedGateway):
         """
 
     @abstractmethod
-    def get_specific_tracker(self, tracker_id: int) -> GenericModel:
+    def get_specific_tracker(self, tracker_id: int) -> GenericModel | None:
         """ Return dictionay of a specific tracking model
 
             Args
                 tracking_id (int): reference id for return item
 
             Return:
-                dict[id (int),name (str), path (str)]
+                dict[id (int),name (str), path (str)] | None
         """
     
     @abstractmethod

@@ -68,6 +68,7 @@ class Stream(BaseModel):
     height: int
 
 class Settings(BaseModel):
+    recording: bool = True
     backup_path: str
     photo_path: str
     loglevel: int

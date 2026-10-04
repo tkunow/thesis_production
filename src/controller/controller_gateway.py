@@ -1,0 +1,155 @@
+from abc import ABC, abstractmethod
+from typing import Callable, Any
+
+from data_struct import *
+
+class ProcessingEvents(ABC):
+    """ Interface to expose setter for vehicle saving and frame distribution to processing unit """
+
+    @abstractmethod
+    def set_vehicle_events(self, event: VehicleEvent) -> None:
+        """ Call when new vehcle is detected
+    
+            Args:
+                event (VehicleEvent):
+        """
+
+    @abstractmethod
+    def on_frame(self, frame: bytes) -> None:
+        """ store frame
+    
+            Args: 
+                frame (bytes):
+        """
+
+class TrackerGateway(ABC):
+    """ Interface to tie together image processing and database for REST api """
+
+    @abstractmethod
+    def get_vehicles(self, pageSize: int = 0, startIndex: int = 0) -> list[VehicleEvent]:
+        """ Return list of VehicleEvent
+
+            Args:
+                pageSize (int):
+                startIndex (int):
+
+            Return:
+                VehicleEvent
+        """
+
+    @abstractmethod
+    def get_vehicle_count(self) -> VehicleCount:
+        """ Return VehicleCount element 
+        
+            Return:
+                VehicleCount
+        """
+
+    @abstractmethod
+    def get_specific_vehicles(self, vehicle_id: int) -> VehicleEvent | None:
+        """ Return specific VehicleEvent 
+
+            Args:
+                vehicle_id (int):
+
+            Return:
+                VehicleEvent
+        """
+
+    @abstractmethod
+    def get_settings(self) -> Settings:
+        """ Return Settings """
+    
+    @abstractmethod
+    def update_video_stream(self, config: Stream) -> Stream:
+        """ Update video stream information
+
+            Args:
+                config (Stream):
+
+            Return:
+                Stream
+        """
+
+    @abstractmethod
+    def update_triggerline(self, config: TriggerLine) -> TriggerLine:
+        """ save and set triggerline """
+
+    @abstractmethod
+    def change_trigger_show(self, active: int) -> int:
+        """ Change option to display triggerline
+
+            Return:
+                updated trigger display option
+        """
+
+    @abstractmethod
+    def update_roi(self, config: RoiConfig) -> Roi:
+        """ save and set roi """
+
+    @abstractmethod
+    def change_roi_show(self, active: int) -> int:
+        """ Change option to display roi
+
+            Return:
+                updated roi display option
+        """
+
+    @abstractmethod
+    def get_models(self) -> list[GenericModel]:
+        """ Return list of detection models """
+
+    @abstractmethod
+    def get_current_model(self) -> GenericModel:
+        """ Return currently used detection model """
+
+    @abstractmethod
+    def get_specific_model(self, model_id: int) -> GenericModel | None:
+        """ Return specific detection model """
+
+    @abstractmethod
+    def get_tracker(self) -> list[GenericModel]:
+        """ Return list of tracking models """
+
+    @abstractmethod
+    def get_current_tracker(self) -> GenericModel:
+        """ Return currently used tracking model """
+
+    @abstractmethod
+    def get_specific_tracker(self, tracking_id: int) -> GenericModel | None:
+        """ Return specific tracking model """
+
+    @abstractmethod
+    def reset(self) -> None:
+        """ Reset database and saved vehicles, backups, logs """
+
+    @abstractmethod
+    def get_backups(self) -> list[GenericItem]:
+        """ Return list of backups """
+
+    @abstractmethod
+    def do_backup(self) -> None:
+        """ make backup of current configuration """
+
+    @abstractmethod
+    def use_backup(self, backup_id: int) -> None:
+        """ use backup """
+
+    @abstractmethod
+    def enable_recording(self) -> None:
+        """ change if counted vehicles should get saved """
+
+    # TODO: handle loghandler
+    @abstractmethod
+    def subscribe_to_log(self) -> tuple[Any] | list[Any]:
+        """ get log message """
+
+    # TODO: handle loghandler
+    @abstractmethod
+    def unsubscribe_to_log(self, queue) -> None:
+        """ unsubcribe from log """
+
+    # TODO: handle Framestore
+    @abstractmethod
+    async def next_frame(self, sequence: int) -> tuple[bytes, int]:
+        """ Return next frame in Framestore """

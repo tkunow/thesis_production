@@ -92,16 +92,16 @@ LEFT JOIN photo AS p ON p.id == pve.photo_id
 ORDER BY v.detected_at DESC;
 INSERT OR REPLACE INTO model (id, name, path) 
 VALUES 
-    (1, "visdrone", "models/visdrone.pt"),
-    (2, "default", "models/yolo26n.pt");
+    (1, "visdrone", "detection/visdrone.pt"),
+    (2, "default", "detection/yolo26n.pt");
 INSERT OR REPLACE INTO tracker (id, name, path) 
 VALUES 
-    (1, "deepocsort", "tracker/deepocsort.yaml"),
-    (2, "bytetrack", "tracker/bytetrack.yaml"), 
-    (3, "botsort", "tracker/botsort.yaml"), 
-    (4, "fasttrack", "tracker/fasttrack.yaml"),
-    (5, "ocsort", "tracker/ocsort.yaml"),
-    (6, "tracktrack", "tracker/tracktrack.yaml");
+    (1, "deepocsort", "tracking/deepocsort.yaml"),
+    (2, "bytetrack", "tracking/bytetrack.yaml"),
+    (3, "botsort", "tracking/botsort.yaml"),
+    (4, "fasttrack", "tracking/fasttrack.yaml"),
+    (5, "ocsort", "tracking/ocsort.yaml"),
+    (6, "tracktrack", "tracking/tracktrack.yaml");
 INSERT OR IGNORE INTO trigger (id) VALUES (1);
 INSERT OR IGNORE INTO roi (id) VALUES (1);
 INSERT OR IGNORE INTO stream (id) VALUES (1);

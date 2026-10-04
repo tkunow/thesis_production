@@ -2,7 +2,7 @@ services:
   web_api:
     build:
       context: .
-      dockerfile: web_api/Dockerfile
+      dockerfile: Dockerfile
       network: ${BUILD_NETWORK:-default}
     environment:
       JPEG_QUALITY: ${JPEG_QUALITY:-80}
@@ -10,11 +10,13 @@ services:
       MIN_TRACK_OBSERVATIONS: ${MIN_TRACK_OBSERVATIONS:-1}
       RECONNECT_DELAY: ${RECONNECT_DELAY:-3}
       DATABASE_PATH: /app/data/tracker.db
+      ASSET_DIR: /app/models
+      FRONTEND_DIR: /app/static
     volumes:
       - ./storage:/app/data
       - ./photo:/app/photo
       - ./log:/app/log
-      - ./backup:/app/log
+      - ./backup:/app/backup
     ports:
       - "8000:8000"
     healthcheck:

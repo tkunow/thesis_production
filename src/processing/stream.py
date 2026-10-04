@@ -21,7 +21,7 @@ BASE_DIR = Path(__file__).resolve().parent
 
 def resolve_asset_path(path: str) -> str:
     asset = Path(path)
-    root = Path(os.getenv("ASSET_DIR", str(BASE_DIR.parents[1] / "image_processing")))
+    root = Path(os.getenv("ASSET_DIR", str(BASE_DIR.parents[1] / "models")))
     candidates = [asset] if asset.is_absolute() else [BASE_DIR / asset, root / asset]
     for candidate in candidates:
         if candidate.is_file():

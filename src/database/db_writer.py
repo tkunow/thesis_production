@@ -283,11 +283,14 @@ class EventWriter:
 
     def record_photo(self, photo_path: str, date: str) -> int:
         def operation(connection):
-            row = connection.execute(
-                "INSERT INTO photo(path, date) VALUES (?, ?)",
+            connection.execute(
+                "INSERT INTO photo(path, date) VALUES (?, ?) ON CONFLICT(path) DO NOTHING",
                 (photo_path, date,),
-            ).lastrowid
-            return int(row)
+            )
+            row = connection.execute(
+                "SELECT id FROM photo WHERE path=?", (photo_path,)
+            ).fetchone()
+            return int(row["id"])
         return self._execute(operation)
 
     def link_vehicle_to_photo(self, photo_id: int, vehicle_event_id: int) -> None:
@@ -305,4 +308,3 @@ class EventWriter:
         self._thread = None
         self._started = False
         LOGGER.info("Event-Writer beendet")
-

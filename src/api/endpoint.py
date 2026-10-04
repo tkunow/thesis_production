@@ -1,259 +1,227 @@
-import logging
+import asyncio
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from data_struct import Settings, ControllerStatus, VehicleEvent, VehicleCount
 from controller.controller_gateway import TrackerGateway
+from data_struct import (
+    ControllerConfig, GenericModel, Roi, RoiConfig, Settings, Stream,
+    TriggerLine, VehicleCount, VehicleEvent,
+)
 
-LOGGER = logging.getLogger("web-api")
+router = APIRouter()
 
-app = FastAPI(title="Tracker Stream API")
 
-# TODO: übermittel Stream information
-@app.get("/api/status", response_model=ControllerStatus)
-async def status() -> ControllerStatus:
-    age = time.time() - frames.updated_at if frames.updated_at else None
-    return ControllerStatus(
-        status="ok",
-        msg="show Controller status",
-        ready=age is not None and age < 5,
-        recording_enabled=stream_view.vehicle_counter.recording_enabled if stream_view else False,
-        show_trigger=bool(await asyncio.to_thread(event_reader.get_trigger_active)),
-        show_roi=bool(await asyncio.to_thread(event_reader.get_roi_active)),
-        tracking_fps=stream_view.get_tracking_fps() if stream_view else None,
-    )
+def get_gateway(request: Request) -> TrackerGateway:
+    gateway = request.app.state.gateway
+    if gateway is None:
+        raise HTTPException(503, "TrackerService ist nicht bereit")
+    return gateway
 
-# TODO: check Database, check video stream
-@app.get("/health")
-async def health() -> dict:
-    return {"status": "ok"}
 
-@app.get("/api/vehicles", response_model=list[VehicleEvent])
-async def get_vehicles(pageSize=25, startIndex=0) -> list[VehicleEvent]:
-    return await asyncio.to_thread(event_reader.get_vehicles, pageSize, startIndex)
+Gateway = Annotated[TrackerGateway, Depends(get_gateway)]
 
-@app.get("/api/vehicles/count", response_model=VehicleCount)
-async def get_vehicle_count() -> VehicleCount:
-    return await asyncio.to_thread(event_reader.get_vehicle_count)
 
-# TODO: improve exception handling with None type
-@app.get("/api/vehicles/{vehicle_id}", response_model=VehicleEvent)
-async def get_specific_vehicles(vehicle_id: int) -> VehicleEvent:
-    return await asyncio.to_thread(event_reader.get_specific_vehicles, vehicle_id)
-
-@app.get("/api/vehicles/{vehicle_id}/image")
-async def get_vehicle_image(vehicle_id: int) -> FileResponse:
-    vehicle = await asyncio.to_thread(event_reader.get_specific_vehicles, vehicle_id) 
-    if vehicle is None:
-        raise HTTPException(status_code=404, detail="Fahrzeug nicht gefunden")
-
-    image_path = Path(vehicle["path"])
-    if not await asyncio.to_thread(image_path.is_file):
-        raise HTTPException(status_code=404, detail="Bilddatei nicht gefunden")
-
-    return FileResponse(image_path, media_type="image/png")
-
-# TODO: api/restart Restart the container
-
-@app.get("/api/settings", response_model=Settings)
-async def get_settings() -> Settings:
-    return await asyncio.to_thread(event_reader.get_settings)
-
-@app.put("/api/settings/stream", response_model=Stream)
-async def update_video_source(config: Stream) -> Stream:
-    if stream_view is None:
-        raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
-
-    stream = config.model_dump()
-
-    LOGGER.info("Stream config: %s", stream)
-
-    # TODO: set new stream config in StreamView/ Counter/ FrameProcessing
-
-    return await asyncio.to_thread(
-        stream_view.event_writer.save_stream_config,
-        stream,
-    )
-
-@app.put("/api/settings/triggerline", response_model=TriggerLine)
-async def update_triggerline(config: TriggerLine) -> TriggerLine:
-    if stream_view is None:
-        raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
-
-    trigger = config.model_dump()
-
-    LOGGER.info("Line config: %s", trigger)
-
-    stream_view.vehicle_counter.set_trigger_line(
-        Line(
-            Point(trigger["line_start_x"], trigger["line_start_y"]),
-            Point(trigger["line_end_x"], trigger["line_end_y"])
-        ),
-        trigger["threshold"],
-        TriggerMechanism(trigger["mechanism"])
-    )
-
-    return await asyncio.to_thread(
-        stream_view.event_writer.save_triggerline,
-        trigger,
-    )
-
-@app.post("/api/settings/triggerline/show", response_model=ControllerConfig)
-async def get_trigger_show() -> ControllerConfig:
-    show = await asyncio.to_thread(event_reader.get_trigger_active)
-    LOGGER.info("activate trigger: %s", not bool(show))
-    await asyncio.to_thread(stream_view.event_writer.set_trigger_show, int(not bool(show)),)
-
-    return ControllerConfig(status="ok", msg=f"trigger show changed to {not bool(show)}",  enabled=(not bool(show)))
-
-@app.put("/api/settings/roi", response_model=Roi)
-async def update_roi(config: RoiConfig) -> Roi:
-    if stream_view is None:
-        raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
-    roi = config.model_dump()
-
-    LOGGER.info("Roi config: %s", roi)
-
-    await asyncio.to_thread(
-        stream_view.set_roi,
-        Rectangle(
-            Point(roi["roi_left_up_x"], roi["roi_left_up_y"]),
-            Point(roi["roi_right_down_x"], roi["roi_right_down_y"])
-        )
-     )
-
-    return await asyncio.to_thread(
-        stream_view.event_writer.save_roi,
-        roi,
-    )
-@app.post("/api/settings/roi/show", response_model=ControllerConfig)
-async def get_roi_show() -> ControllerConfig:
-    show = await asyncio.to_thread(event_reader.get_roi_active)
-    LOGGER.info("activate roi: %s", not bool(show))
-    await asyncio.to_thread(stream_view.event_writer.set_roi_show, int(not bool(show)),)
-
-    return ControllerConfig(status="ok", msg=f"roi show changed to {not bool(show)}",  enabled=(not bool(show)))
-
-# TODO: route "api/settings/debug/show" um plot_im in LiveView zu zeigen
-# TODO: route "api/settings/debug" debug info für tracking
-
-@app.get("/api/settings/model", response_model=list[DetectionModel])
-async def get_models() -> list[DetectionModel]:
-    return await asyncio.to_thread(event_reader.get_models)
-
-@app.get("/api/settings/model/current", response_model=DetectionModel)
-async def get_current_model() -> DetectionModel:
-    return await asyncio.to_thread(event_reader.get_current_model)
-
-@app.get("/api/settings/model/{model_id}", response_model=DetectionModel)
-async def get_specefic_model(model_id: int) -> DetectionModel:
-    return await asyncio.to_thread(event_reader.get_specific_model, model_id)
-
-@app.post("/api/settings/model/current/{model_id}", response_model=DetectionModel)
-async def change_models(model_id: int) -> DetectionModel:
-    if stream_view is None:
-        raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
-
-    LOGGER.info("Set current model: %s", model_id)
-    return await asyncio.to_thread(stream_view.event_writer.set_model, model_id)
-
-@app.get("/api/settings/tracker", response_model=list[TrackingModel])
-async def get_tracker() -> list[TrackingModel]:
-    return await asyncio.to_thread(event_reader.get_trackers)
-
-@app.get("/api/settings/tracker/current", response_model=TrackingModel)
-async def get_current_tracker() -> TrackingModel:
-    return await asyncio.to_thread(event_reader.get_current_tracker)
-
-@app.get("/api/settings/tracker/{tracker_id}", response_model=TrackingModel)
-async def get_specefic_tracker(tracker_id: int) -> TrackingModel:
-    return await asyncio.to_thread(event_reader.get_specific_tracker, tracker_id)
-
-@app.post("/api/settings/tracker/current/{tracker_id}", response_model=TrackingModel)
-async def change_tracker(tracking_id: int) -> TrackingModel:
-    if stream_view is None:
-        raise HTTPException(status_code=503, detail="Bildverarbeitung ist nicht bereit")
-
-    LOGGER.info("Set current model: %s", tracking_id)
-    return await asyncio.to_thread(stream_view.event_writer.set_tracker, tracking_id)
-
-@app.post("/api/settings/reset", status_code=204, response_class=Response)
-async def reset() -> Response:
-      if stream_view is None:
-          raise HTTPException(
-              status_code=503,
-              detail="Bildverarbeitung ist nicht bereit",
-          )
-
-      await asyncio.to_thread(stream_view.event_writer.reset)
-      return Response(status_code=204)
-
-@app.get("/api/settings/backup", response_model=list[BackupItem])
-async def show_backups() -> list[BackupItem]:
-    return await asyncio.to_thread(event_reader.get_backup)
-
-# TODO: Make Backup
-@app.post("/api/settings/backup", status_code=201, response_model=StatusConfig)
-async def do_backup() -> StatusConfig:
-    return StatusConfig(status="ok", msg="function not implemented")
-
-# TODO: Wende Backup an
-@app.post("/api/settings/backup/{backup_id}", response_model=StatusConfig)
-async def try_backups(backup_id: int) -> StatusConfig:
-    return StatusConfig(status="ok", msg="function not implemented")
-
-# TODO: Set current Loglevel
-#@app.post("/api/settings/loglevel", status_code=202, response_model=StatusConfig)
-#async def post_loglevel() -> StatusConfig:
-#    return StatusConfig(status="ok", msg="function not implemented")
-
-# TODO: Implement record in backend - Setting to activate recording in settings
-#@app.post("/api/settings/record", status_code=202)
-#async def post_record() -> dict:
-#    return {}
-
-@app.post("/api/recording", status_code=202, response_model=ControllerConfig)
-async def recording() -> ControllerConfig:
-    enabled = stream_view.vehicle_counter.set_recording_state() if stream_view is not None else False
-    return ControllerConfig(status="ok", msg=f"recording changed to {enabled}",  enabled=enabled)
-
-@app.websocket("/ws/log")
-async def websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
-    queue, history = log_handler.subscribe()
+async def call_gateway(method, *args):
+    """Keep synchronous service/DB work outside the API event loop."""
     try:
-        for entry in history:
-            await websocket.send_json(entry)
-        while True:
-            await websocket.send_json(await queue.get())
-    except WebSocketDisconnect:
-        pass
-    finally:
-        log_handler.unsubscribe(queue)
+        return await asyncio.to_thread(method, *args)
+    except NotImplementedError as error:
+        raise HTTPException(501, "Funktion ist noch nicht implementiert") from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
 
-@app.websocket("/ws/frames")
+
+def require_found(value, detail):
+    if value is None:
+        raise HTTPException(404, detail)
+    return value
+
+
+@router.get('/health')
+async def health() -> dict:
+    # Liveness only; this does not assert database or camera readiness.
+    return {'status': 'ok'}
+
+
+@router.get('/api/status')
+async def status():
+    raise HTTPException(501, 'Statusabfrage ist im TrackerGateway noch nicht verfügbar')
+
+
+@router.get('/api/vehicles', response_model=list[VehicleEvent])
+async def get_vehicles(gateway: Gateway, pageSize: int = Query(25, ge=0), startIndex: int = Query(0, ge=0)):
+    return await call_gateway(gateway.get_vehicles, pageSize, startIndex)
+
+
+@router.get('/api/vehicles/count', response_model=VehicleCount)
+async def get_vehicle_count(gateway: Gateway):
+    return await call_gateway(gateway.get_vehicle_count)
+
+
+@router.get('/api/vehicles/{vehicle_id}', response_model=VehicleEvent)
+async def get_specific_vehicles(vehicle_id: int, gateway: Gateway):
+    return require_found(await call_gateway(gateway.get_specific_vehicles, vehicle_id), 'Fahrzeug nicht gefunden')
+
+
+@router.get('/api/vehicles/{vehicle_id}/image', response_class=FileResponse)
+async def get_vehicle_image(vehicle_id: int, gateway: Gateway):
+    vehicle = require_found(await call_gateway(gateway.get_specific_vehicles, vehicle_id), 'Fahrzeug nicht gefunden')
+    if vehicle.photo is None:
+        raise HTTPException(404, 'Kein Bild für dieses Fahrzeug vorhanden')
+    path = Path(vehicle.photo.path)
+    if not await asyncio.to_thread(path.is_file):
+        raise HTTPException(404, 'Bilddatei nicht gefunden')
+    return FileResponse(path)
+
+
+@router.get('/api/settings', response_model=Settings)
+async def get_settings(gateway: Gateway):
+    return await call_gateway(gateway.get_settings)
+
+
+@router.put('/api/settings/stream', response_model=Stream)
+async def update_video_source(config: Stream, gateway: Gateway):
+    return await call_gateway(gateway.update_video_stream, config)
+
+
+@router.put('/api/settings/triggerline', response_model=TriggerLine)
+async def update_triggerline(config: TriggerLine, gateway: Gateway):
+    return await call_gateway(gateway.update_triggerline, config)
+
+
+@router.post('/api/settings/triggerline/show', response_model=ControllerConfig)
+async def change_trigger_show(gateway: Gateway):
+    settings = await call_gateway(gateway.get_settings)
+    enabled = bool(await call_gateway(gateway.change_trigger_show, int(not settings.trigger_active)))
+    return ControllerConfig(status='ok', msg=f'trigger show changed to {enabled}', enabled=enabled)
+
+
+@router.put('/api/settings/roi', response_model=Roi)
+async def update_roi(config: RoiConfig, gateway: Gateway):
+    return await call_gateway(gateway.update_roi, config)
+
+
+@router.post('/api/settings/roi/show', response_model=ControllerConfig)
+async def change_roi_show(gateway: Gateway):
+    settings = await call_gateway(gateway.get_settings)
+    enabled = bool(await call_gateway(gateway.change_roi_show, int(not settings.roi_active)))
+    return ControllerConfig(status='ok', msg=f'roi show changed to {enabled}', enabled=enabled)
+
+
+@router.get('/api/settings/model', response_model=list[GenericModel])
+async def get_models(gateway: Gateway):
+    return await call_gateway(gateway.get_models)
+
+
+@router.get('/api/settings/model/current', response_model=GenericModel)
+async def get_current_model(gateway: Gateway):
+    return await call_gateway(gateway.get_current_model)
+
+
+@router.get('/api/settings/model/{model_id}', response_model=GenericModel)
+async def get_specific_model(model_id: int, gateway: Gateway):
+    return require_found(await call_gateway(gateway.get_specific_model, model_id), 'Modell nicht gefunden')
+
+
+@router.post('/api/settings/model/current/{model_id}')
+async def change_model(model_id: int):
+    raise HTTPException(501, 'Modellwechsel ist im TrackerGateway noch nicht verfügbar')
+
+
+@router.get('/api/settings/tracker', response_model=list[GenericModel])
+async def get_tracker(gateway: Gateway):
+    return await call_gateway(gateway.get_tracker)
+
+
+@router.get('/api/settings/tracker/current', response_model=GenericModel)
+async def get_current_tracker(gateway: Gateway):
+    return await call_gateway(gateway.get_current_tracker)
+
+
+@router.get('/api/settings/tracker/{tracker_id}', response_model=GenericModel)
+async def get_specific_tracker(tracker_id: int, gateway: Gateway):
+    return require_found(await call_gateway(gateway.get_specific_tracker, tracker_id), 'Tracker nicht gefunden')
+
+
+@router.post('/api/settings/tracker/current/{tracker_id}')
+async def change_tracker(tracker_id: int):
+    raise HTTPException(501, 'Trackerwechsel ist im TrackerGateway noch nicht verfügbar')
+
+
+# These service methods still contain `pass`. Do not report a successful no-op.
+@router.post('/api/settings/reset')
+async def reset():
+    raise HTTPException(501, 'Reset ist noch nicht implementiert')
+
+
+@router.get('/api/settings/backup')
+async def show_backups():
+    raise HTTPException(501, 'Backup-Abfrage ist noch nicht implementiert')
+
+
+@router.post('/api/settings/backup')
+async def do_backup():
+    raise HTTPException(501, 'Backup ist noch nicht implementiert')
+
+
+@router.post('/api/settings/backup/{backup_id}')
+async def use_backup(backup_id: int):
+    raise HTTPException(501, 'Backup-Wiederherstellung ist noch nicht implementiert')
+
+
+@router.post('/api/recording', status_code=202, response_model=ControllerConfig)
+async def recording(gateway: Gateway):
+    await call_gateway(gateway.enable_recording)
+    settings = await call_gateway(gateway.get_settings)
+    return ControllerConfig(status='ok', msg=f'recording changed to {settings.recording}', enabled=settings.recording)
+
+
+@router.websocket('/ws/log')
+async def log_websocket(websocket: WebSocket):
+    await websocket.accept()
+    await websocket.close(code=1013, reason='Log-Abonnement ist noch nicht implementiert')
+
+
+@router.websocket('/ws/frames')
 async def frame_websocket(websocket: WebSocket):
     await websocket.accept()
+    gateway: TrackerGateway | None = websocket.app.state.gateway
+    if gateway is None:
+        await websocket.close(code=1013, reason='TrackerService ist nicht bereit')
+        return
     sequence = 0
     try:
         while True:
-            frame, sequence = await frames.next_frame(sequence)
+            frame, sequence = await gateway.next_frame(sequence)
             await websocket.send_bytes(frame)
     except WebSocketDisconnect:
         pass
 
-frontend = Path(__file__).parent / "static"
-if frontend.exists():
-    if (frontend / "static").exists():
-        app.mount("/static", StaticFiles(directory=frontend / "static"), name="static")
 
-    @app.get("/{path:path}", include_in_schema=False)
-    async def react_app(path: str) -> FileResponse:
-        requested = (frontend / path).resolve()
-        if path and requested.is_relative_to(frontend.resolve()) and requested.is_file():
-            return FileResponse(requested)
-        return FileResponse(frontend / "index.html")
+def create_app(gateway: TrackerGateway | None = None) -> FastAPI:
+    """The application bootstrap supplies and owns the service lifecycle."""
+    app = FastAPI(title='Tracker Stream API')
+    app.state.gateway = gateway
+    app.include_router(router)
 
+    frontend = Path(__file__).parent / 'static'
+    if frontend.exists():
+        if (frontend / 'static').exists():
+            app.mount('/static', StaticFiles(directory=frontend / 'static'), name='static')
+
+        @app.get('/{path:path}', include_in_schema=False)
+        async def react_app(path: str):
+            requested = (frontend / path).resolve()
+            if path and requested.is_relative_to(frontend.resolve()) and requested.is_file():
+                return FileResponse(requested)
+            return FileResponse(frontend / 'index.html')
+
+    return app
+
+
+# A bootstrap may also set app.state.gateway during its lifespan.
+app = create_app()

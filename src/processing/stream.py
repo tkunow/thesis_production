@@ -1,217 +1,281 @@
 import logging
-import asyncio
 import os
 import threading
 import time
-from uuid import uuid4
-from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from uuid import uuid4
 
 import cv2
-import numpy as np
 
-from counter import VehicleCounter, TriggerMechanism
-from persistence import EventWriter, EventReader
-from custom_types import Line, Point, Rectangle
-from preprocessing import FrameProcessing
-from model import PrepareModel
-from processing_controller import ProcessingController
-from controller.controller_gateway import Processing_Events
+from controller.controller_gateway import ProcessingEvents
+from data_struct import Settings
+from .counter import VehicleCounter, TriggerMechanism
+from .custom_types import Line, Point, Rectangle
+from .preprocessing import FrameProcessing
+from .model import PrepareModel
+from .processing_controller import ProcessingController
 
 LOGGER = logging.getLogger("image-processing")
 BASE_DIR = Path(__file__).resolve().parent
 
 
 def resolve_asset_path(path: str) -> str:
-    """Resolve database asset paths relative to this module, preserving absolute paths."""
-    asset_path = BASE_DIR / path
-    if not asset_path.exists():
-        raise FileNotFoundError(f"Model or tracker asset not found: {asset_path}")
-    return str(asset_path)
+    asset = Path(path)
+    root = Path(os.getenv("ASSET_DIR", str(BASE_DIR.parents[1] / "image_processing")))
+    candidates = [asset] if asset.is_absolute() else [BASE_DIR / asset, root / asset]
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate.resolve())
+    raise FileNotFoundError(f"Model or tracker asset not found: {path}")
 
 
 class StreamView(ProcessingController):
-    """Reads and JPEG-encodes one camera stream."""
+    """Own capture/tracking workers and keep only the latest pending frame.
 
-    def __init__(self,
-                 process_events: ProcessingEvents,
-                 settings: dict[str, Any],
-                 reconnect_delay: float = 3,
-                 ) -> None:
+    The capture thread alone opens, reads and releases VideoCapture. Every
+    settings update advances a generation; frames read or dequeued under an
+    older generation must never reach the new counter.
+    """
+
+    def __init__(self, process_events: ProcessingEvents, settings: Settings,
+                 reconnect_delay: float = 3) -> None:
         self.process_events = process_events
         self.jpeg_quality = 80
         self.reconnect_delay = reconnect_delay
-        self.session_id = str(uuid4())
         self._stop_event = threading.Event()
-        self._capture: cv2.VideoCapture | None = None
-
         self._tracking_condition = threading.Condition()
         self._tracking_frame = None
+        self._generation = 0
         self._tracker_lock = threading.Lock()
+        self._lifecycle_lock = threading.Lock()
         self._fps_lock = threading.Lock()
-        self._tracking_fps: float | None = None
-        self._tracking_fps_updated: float | None = None
+        self._tracking_fps = None
+        self._tracking_fps_updated = None
+        self._last_frame_at = None
+        self._capture = None
+        self._thread = None
+        self.settings = None
+        self.model = None
+        self.apply_settings(settings)
 
-        self.model = PrepareModel(
-            name=self.settings["current_model"]["name"],
-            path=resolve_asset_path(self.settings["current_model"]["path"]),
-        )
+    def apply_settings(self, settings: Settings) -> None:
+        settings = Settings.model_validate(settings).model_copy(deep=True)
+        stream, roi, line = settings.stream, settings.roi, settings.trigger
+        if not stream.source.strip() or stream.width < 1 or stream.height < 1:
+            raise ValueError("Videoquelle und positive Bildgröße erforderlich")
+        if stream.fps is not None and stream.fps <= 0:
+            raise ValueError("FPS müssen positiv oder None sein")
+        if not (0 <= roi.roi_left_up_x < roi.roi_right_down_x <= stream.width
+                and 0 <= roi.roi_left_up_y < roi.roi_right_down_y <= stream.height):
+            raise ValueError("ROI muss mit positiver Größe innerhalb des Bildes liegen")
+        if (line.line_start_x, line.line_start_y) == (line.line_end_x, line.line_end_y):
+            raise ValueError("Triggerlinie benötigt verschiedene Endpunkte")
+        if line.threshold < 1:
+            raise ValueError("Threshold muss positiv sein")
+        mechanism = TriggerMechanism(line.mechanism)
 
-        self.frame_processing = FrameProcessing(
-            imgsz=(self.settings["stream"]["height"], self.settings["stream"]["width"]),
-            roi=Rectangle(
-                Point(self.settings["roi"]["roi_left_up_x"], self.settings["roi"]["roi_left_up_y"]),
-                Point(self.settings["roi"]["roi_right_down_x"], self.settings["roi"]["roi_right_down_y"])
+        with self._tracker_lock:
+            # Build replacements first. On failure the current objects stay valid.
+            processing = FrameProcessing(
+                (stream.height, stream.width),
+                Rectangle(Point(roi.roi_left_up_x, roi.roi_left_up_y),
+                          Point(roi.roi_right_down_x, roi.roi_right_down_y)),
             )
-        )
-        self.model.export_model((
-            self.frame_processing.roi.get_height(),
-            self.frame_processing.roi.get_width(),
-        ))
+            size = (processing.roi.get_height(), processing.roi.get_width())
+            reuse_model = (self.model is not None and
+                           settings.current_model == self.settings.current_model and
+                           size == (self.frame_processing.roi.get_height(), self.frame_processing.roi.get_width()))
+            model = self.model if reuse_model else PrepareModel(
+                settings.current_model.name, resolve_asset_path(settings.current_model.path))
+            try:
+                if not reuse_model:
+                    if size == (640, 640):
+                        model.imgsz = size
+                    else:
+                        model.export_model(size)
+                session_id = str(uuid4())
+                counter = VehicleCounter(
+                    model=model.get_model(), tracker=resolve_asset_path(settings.current_tracker.path),
+                    show=False, imgsz=model.imgsz, verbose=False, conf=0.6,
+                    trigger_line=Line(Point(line.line_start_x, line.line_start_y),
+                                      Point(line.line_end_x, line.line_end_y)),
+                    threshold=line.threshold, mechanism=mechanism,
+                    recording_dir=settings.photo_path, recording_enable=settings.recording,
+                    session_id=session_id, on_vehicle_event=self.process_events.set_vehicle_events,
+                )
+                counter.track_add_args["rect"] = False
+            except Exception:
+                if not reuse_model:
+                    self._cleanup_model(model)
+                raise
 
-        self.vehicle_counter = VehicleCounter(
-            model=self.model.get_model(),
-            tracker=resolve_asset_path(self.settings["current_tracker"]["path"]),
-            show=False,
-            imgsz=self.model.imgsz,
-            verbose=False,
-            conf=0.6,
-            trigger_line=Line(Point(self.settings["trigger"]["line_start_x"], self.settings["trigger"]["line_start_y"]), Point(self.settings["trigger"]["line_end_x"], self.settings["trigger"]["line_end_y"])),
-            recording_dir=self.settings["photo_path"],
-            threshold=self.settings["trigger"]["threshold"],
-            mechanism=TriggerMechanism(self.settings["trigger"]["mechanism"]),
-            on_vehicle_event=self.process_events.set_vehicle_events,
-            #classes=[2],  # VisDrone class 3 = car
-        )
+            previous_model = self.model
+            with self._tracking_condition:
+                self.settings = settings
+                self.model, self.frame_processing, self.vehicle_counter = model, processing, counter
+                self.session_id = session_id
+                self._generation += 1
+                self._tracking_frame = None
+                self._tracking_condition.notify_all()
+            with self._fps_lock:
+                self._tracking_fps = self._tracking_fps_updated = self._last_frame_at = None
+            if previous_model is not None and previous_model is not model:
+                self._cleanup_model(previous_model)
 
-        self.vehicle_counter.track_add_args["rect"] = False
+    @staticmethod
+    def _cleanup_model(model) -> None:
+        try:
+            model._cleanup_model()
+        except OSError:
+            LOGGER.exception("Modellexport konnte nicht entfernt werden")
 
     def get_tracking_fps(self) -> float | None:
         with self._fps_lock:
-            updated_at = self._tracking_fps_updated
-
-            if updated_at is None:
+            if self._tracking_fps_updated is None or time.monotonic() - self._tracking_fps_updated > 5:
                 return None
             return self._tracking_fps
 
-    def apply_settings(self, settings: Settings) -> None:
-        pass
-
-    def stop(self) -> None:
-        self._stop_event.set()
+    def get_status(self) -> dict[str, object]:
+        with self._fps_lock:
+            ready = self._last_frame_at is not None and time.monotonic() - self._last_frame_at < 5
         with self._tracking_condition:
-            self._tracking_condition.notify()
-        if self._capture is not None:
-            self._capture.release()
+            recording = self.settings.recording
+        return {"ready": ready and not self._stop_event.is_set(),
+                "recording_enabled": recording, "tracking_fps": self.get_tracking_fps()}
 
     def start(self) -> None:
-        pass
+        with self._lifecycle_lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._stop_event.clear()
+            self._thread = threading.Thread(target=self.run, name="video-capture", daemon=True)
+            self._thread.start()
 
-    #def set_roi(self, roi: Rectangle) -> None:
-    #    with self._tracker_lock:
-    #        start, end = roi.get_up_left(), roi.get_bottom_right()
-    #        if not (0 <= start.x < end.x and 0 <= start.y < end.y):
-    #            raise ValueError("ROI muss positive Breite und Hoehe haben")
-    #        frame_processing = FrameProcessing(self.frame_processing.imgsz, roi)
-    #        self.model.export_model((roi.get_height(), roi.get_width()))
+    def stop(self) -> None:
+        with self._lifecycle_lock:
+            self._stop_event.set()
+            with self._tracking_condition:
+                self._tracking_frame = None
+                self._tracking_condition.notify_all()
+            if self._thread is not None:
+                self._thread.join(timeout=15)
+                if self._thread.is_alive():
+                    raise RuntimeError("Videostream oder Tracking blockiert beim Beenden")
+                self._thread = None
+            with self._fps_lock:
+                self._last_frame_at = self._tracking_fps = self._tracking_fps_updated = None
 
-    #        old_counter = self.vehicle_counter
-    #        config = {**old_counter.CFG, "model": self.model.get_model(), "imgsz": self.model.imgsz}
-    #        vehicle_counter = VehicleCounter(
-    #            **config,
-    #            trigger_line=old_counter.trigger_line,
-    #            threshold=old_counter.trigger_threshold,
-    #            recording_dir=old_counter.recording_dir,
-    #            recording_enable=old_counter.recording_enabled,
-    #            on_vehicle_save=self._save_vehicle,
-    #            on_vehicle_link=self.event_writer.link_vehicle_to_photo,
-    #            on_vehicle_record=self._record_photo,
-    #        )
-    #        vehicle_counter.track_add_args["rect"] = False
-    #        self.vehicle_counter = vehicle_counter
-    #        self.frame_processing = frame_processing
-    #        self.session_id = str(uuid4())
-    #        LOGGER.info("ROI uebernommen, Modell neu exportiert: imgsz=%s", self.model.imgsz)
+    def _publish_capture(self, generation, frame) -> None:
+        with self._tracking_condition:
+            if generation != self._generation or self._stop_event.is_set():
+                return
+            self._tracking_frame = (generation, frame)
+            self._tracking_condition.notify_all()
+
+    def _process_frame(self, generation, frame) -> bool:
+        with self._tracker_lock:
+            if generation != self._generation or self._stop_event.is_set():
+                return False
+            stream = self.settings.stream
+            if frame.shape[:2] != (stream.height, stream.width):
+                frame = cv2.resize(frame, (stream.width, stream.height))
+            roi_start = self.frame_processing.roi.get_up_left()
+            results = self.vehicle_counter(
+                self.frame_processing.process(frame), original_frame=frame,
+                roi_offset=(roi_start.x, roi_start.y),
+            )
+            success, encoded = cv2.imencode(".jpg", results.plot_im,
+                                           [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality])
+            if success:
+                self.process_events.on_frame(encoded.tobytes())
+                with self._fps_lock:
+                    self._last_frame_at = time.monotonic()
+            return True
 
     def run_tracking(self) -> None:
-        """Processes only the newest frame, so slow inference never builds a backlog."""
-        fps_started_at = None
-        processed_frames = 0
+        generation_seen = None
+        started = time.monotonic()
+        processed = 0
         while not self._stop_event.is_set():
             with self._tracking_condition:
-                self._tracking_condition.wait_for(
-                    lambda: self._stop_event.is_set() or self._tracking_frame is not None
-                )
+                self._tracking_condition.wait_for(lambda: self._stop_event.is_set() or self._tracking_frame is not None)
                 if self._stop_event.is_set():
                     break
-                frame = self._tracking_frame
+                generation, frame = self._tracking_frame
                 self._tracking_frame = None
-
-            if fps_started_at is None:
-                fps_started_at = time.monotonic()
+            if generation != generation_seen:
+                generation_seen, started, processed = generation, time.monotonic(), 0
             try:
-                with self._tracker_lock:
-                    roi_start = self.frame_processing.roi.get_up_left()
-                    results = self.vehicle_counter(
-                        self.frame_processing.process(frame),
-                        original_frame=frame,
-                        roi_offset=(roi_start.x, roi_start.y),
-                    )
-                    tracked_frame = results.plot_im
-
-                    #".jpg", tracked_frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality]
-                success, encoded = cv2.imencode(
-                    ".jpg", tracked_frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality]
-                )
-                if success:
-                    self.process_events.on_frame(encoded.tobytes())
-                processed_frames += 1
+                if self._process_frame(generation, frame):
+                    processed += 1
             except Exception:
                 LOGGER.exception("Tracking eines Frames fehlgeschlagen")
-
             now = time.monotonic()
-            elapsed = now - fps_started_at
+            elapsed = now - started
             if elapsed >= 1:
-                tracking_fps = processed_frames / elapsed
+                with self._tracker_lock:
+                    if generation == self._generation:
+                        with self._fps_lock:
+                            self._tracking_fps = processed / elapsed
+                            self._tracking_fps_updated = now
+                        LOGGER.info("Tracking-FPS: %.2f", processed / elapsed)
+                started, processed = now, 0
 
-                with self._fps_lock:
-                    self._tracking_fps = tracking_fps
-                    self._tracking_fps_updated = now
-
-                LOGGER.info("Tracking-FPS: %.2f", tracking_fps)
-                fps_started_at = now
-                processed_frames = 0
+    def _open_capture(self, stream):
+        capture = cv2.VideoCapture(stream.source)
+        try:
+            if not capture.isOpened():
+                raise RuntimeError("Videoquelle konnte nicht geöffnet werden")
+            # Some stream backends ignore these properties. _process_frame also
+            # resizes frames, and run() limits the rate at which they are read.
+            for prop, value in ((cv2.CAP_PROP_FRAME_WIDTH, stream.width),
+                                (cv2.CAP_PROP_FRAME_HEIGHT, stream.height),
+                                (cv2.CAP_PROP_FPS, stream.fps)):
+                if value is not None:
+                    capture.set(prop, value)
+            return capture
+        except Exception:
+            capture.release()
+            raise
 
     def run(self) -> None:
-        tracking_thread = threading.Thread(
-            target=self.run_tracking, name="object-tracking", daemon=True
-        )
-        tracking_thread.start()
-        while not self._stop_event.is_set():
-            try:
-                self._capture = cv2.VideoCapture(self.settings["stream"]["source"])
-                if not self._capture.isOpened():
-                    LOGGER.error("Videoquelle konnte nicht geoeffnet werden: %s", self.settings["stream"]["source"])
-
-                LOGGER.info("Videoquelle verbunden")
-                last_preview_at = float("-inf")
-                while self._capture.isOpened() and not self._stop_event.is_set():
-                    success, frame = self._capture.read()
-                    if not success:
-                        LOGGER.error("Videoquelle liefert keine Frames mehr")
-                        break
-
-                    # detection and tracking in seperate thread to not clog up stream
-                    with self._tracking_condition:
-                        self._tracking_frame = frame
-                        self._tracking_condition.notify()
-
-            except RuntimeError as error:
-                LOGGER.warning("Stream unterbrochen: %s", error)
-                self._stop_event.wait(self.reconnect_delay)
-            finally:
-                if self._capture is not None:
-                    self._capture.release()
-                    self._capture = None
-        tracking_thread.join(timeout=5)
+        tracking = threading.Thread(target=self.run_tracking, name="object-tracking", daemon=True)
+        tracking.start()
+        try:
+            while not self._stop_event.is_set():
+                with self._tracking_condition:
+                    generation, stream = self._generation, self.settings.stream.model_copy(deep=True)
+                try:
+                    self._capture = self._open_capture(stream)
+                    while not self._stop_event.is_set():
+                        with self._tracking_condition:
+                            if generation != self._generation:
+                                break
+                        started = time.monotonic()
+                        success, frame = self._capture.read()
+                        if not success:
+                            break
+                        self._publish_capture(generation, frame)
+                        if stream.fps is not None:
+                            with self._tracking_condition:
+                                self._tracking_condition.wait_for(
+                                    lambda: self._stop_event.is_set() or generation != self._generation,
+                                    timeout=max(0, 1 / stream.fps - (time.monotonic() - started)),
+                                )
+                except Exception:
+                    LOGGER.exception("Videostream unterbrochen")
+                finally:
+                    if self._capture is not None:
+                        self._capture.release()
+                        self._capture = None
+                with self._tracking_condition:
+                    self._tracking_condition.wait_for(
+                        lambda: self._stop_event.is_set() or generation != self._generation,
+                        timeout=self.reconnect_delay,
+                    )
+        finally:
+            self._stop_event.set()
+            with self._tracking_condition:
+                self._tracking_frame = None
+                self._tracking_condition.notify_all()
+            tracking.join()

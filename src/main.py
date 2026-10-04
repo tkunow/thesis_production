@@ -21,7 +21,7 @@ def create_processing(settings, events):
 
     return StreamView(
         settings=settings,
-        events=events,
+        process_events=events,
         reconnect_delay=float(os.getenv("RECONNECT_DELAY", "3")),
     )
 

@@ -13,6 +13,11 @@ class ProcessingController(ABC):
         """ get status information """
 
     @abstractmethod
+    def get_tracking_fps(self) -> float | None:
+        """ Return fps for processing the frame """
+
+
+    @abstractmethod
     def start(self) -> None:
         """ start frame processing """
 

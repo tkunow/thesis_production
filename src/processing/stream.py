@@ -17,6 +17,7 @@ from custom_types import Line, Point, Rectangle
 from preprocessing import FrameProcessing
 from model import PrepareModel
 from processing_controller import ProcessingController
+from controller.controller_gateway import Processing_Events
 
 LOGGER = logging.getLogger("image-processing")
 BASE_DIR = Path(__file__).resolve().parent
@@ -34,17 +35,14 @@ class StreamView(ProcessingController):
     """Reads and JPEG-encodes one camera stream."""
 
     def __init__(self,
-                 on_frame: Callable[[bytes], None],
+                 process_events: ProcessingEvents,
                  settings: dict[str, Any],
                  reconnect_delay: float = 3,
-                 database_path: str | Path = "data/tracker.db",
                  ) -> None:
-        self.settings = settings
-        self.on_frame = on_frame
+        self.process_events = process_events
         self.jpeg_quality = 80
         self.reconnect_delay = reconnect_delay
         self.session_id = str(uuid4())
-        self.event_writer = EventWriter(database_path)
         self._stop_event = threading.Event()
         self._capture: cv2.VideoCapture | None = None
 
@@ -54,8 +52,6 @@ class StreamView(ProcessingController):
         self._fps_lock = threading.Lock()
         self._tracking_fps: float | None = None
         self._tracking_fps_updated: float | None = None
-
-        self.event_writer.start()
 
         self.model = PrepareModel(
             name=self.settings["current_model"]["name"],
@@ -85,39 +81,11 @@ class StreamView(ProcessingController):
             recording_dir=self.settings["photo_path"],
             threshold=self.settings["trigger"]["threshold"],
             mechanism=TriggerMechanism(self.settings["trigger"]["mechanism"]),
-            on_vehicle_save=self._save_vehicle,
-            on_vehicle_link=self.event_writer.link_vehicle_to_photo,
-            on_vehicle_record=self._record_photo,
+            on_vehicle_event=self.process_events.set_vehicle_events,
             #classes=[2],  # VisDrone class 3 = car
         )
 
         self.vehicle_counter.track_add_args["rect"] = False
-
-    def set_roi(self, roi: Rectangle) -> None:
-        with self._tracker_lock:
-            start, end = roi.get_up_left(), roi.get_bottom_right()
-            if not (0 <= start.x < end.x and 0 <= start.y < end.y):
-                raise ValueError("ROI muss positive Breite und Hoehe haben")
-            frame_processing = FrameProcessing(self.frame_processing.imgsz, roi)
-            self.model.export_model((roi.get_height(), roi.get_width()))
-
-            old_counter = self.vehicle_counter
-            config = {**old_counter.CFG, "model": self.model.get_model(), "imgsz": self.model.imgsz}
-            vehicle_counter = VehicleCounter(
-                **config,
-                trigger_line=old_counter.trigger_line,
-                threshold=old_counter.trigger_threshold,
-                recording_dir=old_counter.recording_dir,
-                recording_enable=old_counter.recording_enabled,
-                on_vehicle_save=self._save_vehicle,
-                on_vehicle_link=self.event_writer.link_vehicle_to_photo,
-                on_vehicle_record=self._record_photo,
-            )
-            vehicle_counter.track_add_args["rect"] = False
-            self.vehicle_counter = vehicle_counter
-            self.frame_processing = frame_processing
-            self.session_id = str(uuid4())
-            LOGGER.info("ROI uebernommen, Modell neu exportiert: imgsz=%s", self.model.imgsz)
 
     def get_tracking_fps(self) -> float | None:
         with self._fps_lock:
@@ -127,23 +95,8 @@ class StreamView(ProcessingController):
                 return None
             return self._tracking_fps
 
-    def _save_vehicle(self, track_id: int, vehicle_class: str, confidence: float) -> int | None:
-        try:
-            event_id = self.event_writer.record_vehicle(
-                self.session_id, track_id, vehicle_class, confidence
-            )
-            LOGGER.info("Fahrzeug gespeichert: %s, Track-ID %d", vehicle_class, track_id)
-            return event_id
-        except Exception:
-            LOGGER.exception("Fahrzeugereignis konnte nicht gespeichert werden")
-            return None
-
-    def _record_photo(self, photo_path: str, date: str) -> int | None:
-        try:
-            return self.event_writer.record_photo(photo_path, date)
-        except Exception:
-            LOGGER.exception("Frame konnte nicht gespeichert werden")
-            return None
+    def apply_settings(self, settings: Settings) -> None:
+        pass
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -151,6 +104,35 @@ class StreamView(ProcessingController):
             self._tracking_condition.notify()
         if self._capture is not None:
             self._capture.release()
+
+    def start(self) -> None:
+        pass
+
+    #def set_roi(self, roi: Rectangle) -> None:
+    #    with self._tracker_lock:
+    #        start, end = roi.get_up_left(), roi.get_bottom_right()
+    #        if not (0 <= start.x < end.x and 0 <= start.y < end.y):
+    #            raise ValueError("ROI muss positive Breite und Hoehe haben")
+    #        frame_processing = FrameProcessing(self.frame_processing.imgsz, roi)
+    #        self.model.export_model((roi.get_height(), roi.get_width()))
+
+    #        old_counter = self.vehicle_counter
+    #        config = {**old_counter.CFG, "model": self.model.get_model(), "imgsz": self.model.imgsz}
+    #        vehicle_counter = VehicleCounter(
+    #            **config,
+    #            trigger_line=old_counter.trigger_line,
+    #            threshold=old_counter.trigger_threshold,
+    #            recording_dir=old_counter.recording_dir,
+    #            recording_enable=old_counter.recording_enabled,
+    #            on_vehicle_save=self._save_vehicle,
+    #            on_vehicle_link=self.event_writer.link_vehicle_to_photo,
+    #            on_vehicle_record=self._record_photo,
+    #        )
+    #        vehicle_counter.track_add_args["rect"] = False
+    #        self.vehicle_counter = vehicle_counter
+    #        self.frame_processing = frame_processing
+    #        self.session_id = str(uuid4())
+    #        LOGGER.info("ROI uebernommen, Modell neu exportiert: imgsz=%s", self.model.imgsz)
 
     def run_tracking(self) -> None:
         """Processes only the newest frame, so slow inference never builds a backlog."""
@@ -183,7 +165,7 @@ class StreamView(ProcessingController):
                     ".jpg", tracked_frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality]
                 )
                 if success:
-                    self.on_frame(encoded.tobytes())
+                    self.process_events.on_frame(encoded.tobytes())
                 processed_frames += 1
             except Exception:
                 LOGGER.exception("Tracking eines Frames fehlgeschlagen")
@@ -202,7 +184,6 @@ class StreamView(ProcessingController):
                 processed_frames = 0
 
     def run(self) -> None:
-        self.event_writer.start()
         tracking_thread = threading.Thread(
             target=self.run_tracking, name="object-tracking", daemon=True
         )
@@ -234,4 +215,3 @@ class StreamView(ProcessingController):
                     self._capture.release()
                     self._capture = None
         tracking_thread.join(timeout=5)
-        self.event_writer.stop()

@@ -191,28 +191,18 @@ class VehicleCounter(BaseSolution):
                  recording_enable: bool = True,
                  threshold: int = 20,
                  mechanism: TriggerMechanism = TriggerMechanism.ORIENTATION,
-                 on_vehicle_save: Callable[[int, str, float], int | None] | None = None,
-                 on_vehicle_link: Callable[[int, int], int | None] | None = None,
-                 on_vehicle_record: Callable[[str, str], int | None] | None = None,
+                 on_vehicle_event: Callable[VehicleEvent, None] | None = None,
                  **kwargs: Any
                  ) -> None:
         super().__init__(**kwargs)
         self.trigger_line = trigger_line
         self.recording_dir = recording_dir
         self.recording_enabled = recording_enable
-        self.on_vehicle_link = on_vehicle_link
-        self.on_vehicle_save = on_vehicle_save
-        self.on_vehicle_record = on_vehicle_record
+        self.on_vehicle_event = on_vehicle_event
         self.trigger_threshold = threshold
 
         self.vehicle_trigger = TriggerContext(self._set_trigger_mechanism(mechanism))
         self.obj_tracker: dict[int, Any] = {}
-
-    def set_trigger_line(self, trigger_line: Line, threshold: int, mechanism: TriggerMechanism) -> None:
-        self.trigger_line = trigger_line
-        self.trigger_threshold = threshold
-        self.vehicle_trigger.triggerline = self._set_trigger_mechanism(mechanism)
-        LOGGER.info("Änderung in Trigger gespeichert")
 
     def _set_trigger_mechanism(self, mechanism: TriggerMechanism) -> TriggerLine:
         if mechanism is TriggerMechanism.AREA:
@@ -222,28 +212,12 @@ class VehicleCounter(BaseSolution):
         else:
             LOGGER.error("Trigger konnte nicht getauscht werden, unbekannter Trigger")
 
-    def set_recording_state(self, enabled: bool | None = None) -> bool:
-        new_state = not self.recording_enabled if enabled is None else enabled
-        self.recording_enabled = new_state
-        if self.recording_enabled:
-            LOGGER.info("Fahrzeugaufnahme aktiviert")
-        else:
-            LOGGER.info("Fahrzeugaufnahme deaktiviert")
-        return self.recording_enabled
-
     def forget_tracks(self, track_ids):
         super().forget_tracks(track_ids)
         for track_id in  track_ids:
             LOGGER.info("Entferne track %s", track_id)
             self.obj_tracker.pop(int(track_id), None)
 
-    def set_trigger_mechanism(self, mechanism: TriggerMechanism) -> None:
-        if mechanism is TriggerMechanism.AREA:
-            self.vehicle_trigger.triggerline = TriggerArea(self.trigger_line, self.trigger_threshold)
-        elif mechanism is TriggerMechanism.ORIENTATION:
-            self.vehicle_trigger.triggerline = TriggerOriantation(self.trigger_line)
-        else:
-            LOGGER.error("Trigger konnte nicht getauscht werden, unbekannter Trigger")
 
     def process(self, im0, *, original_frame=None, roi_offset: tuple[int, int] = (0, 0)) -> SolutionResults:
         """ Process a video frame and check if the object crosses the triggerline.

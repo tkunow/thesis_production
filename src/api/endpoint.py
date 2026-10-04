@@ -202,13 +202,13 @@ async def frame_websocket(websocket: WebSocket):
         pass
 
 
-def create_app(gateway: TrackerGateway | None = None) -> FastAPI:
+def create_app(gateway: TrackerGateway | None = None, *, lifespan=None, frontend_dir: Path | None = None) -> FastAPI:
     """The application bootstrap supplies and owns the service lifecycle."""
-    app = FastAPI(title='Tracker Stream API')
+    app = FastAPI(title='Tracker Stream API', lifespan=lifespan)
     app.state.gateway = gateway
     app.include_router(router)
 
-    frontend = Path(__file__).parent / 'static'
+    frontend = frontend_dir if frontend_dir is not None else Path(__file__).parent / 'static'
     if frontend.exists():
         if (frontend / 'static').exists():
             app.mount('/static', StaticFiles(directory=frontend / 'static'), name='static')

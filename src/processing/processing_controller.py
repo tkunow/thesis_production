@@ -9,7 +9,7 @@ class ProcessingController(ABC):
 
     # TODO: implement status check parameter like performance
     @abstractmethod
-    def get_status(self) -> dict[int, int]:
+    def get_status(self) -> dict[str, object]:
         """ get status information """
 
     @abstractmethod

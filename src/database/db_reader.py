@@ -114,7 +114,7 @@ class EventReader:
         with closing(self._connect()) as connection:
             setting = connection.execute(
                 """
-                    SELECT s.source, s.backup_path, s.photo_path, s.loglevel, s.log_path, s.trigger_line, s.trigger_active, s.roi, s.roi_active,
+                    SELECT s.recording, s.source, s.backup_path, s.photo_path, s.loglevel, s.log_path, s.trigger_line, s.trigger_active, s.roi, s.roi_active,
                     	m.id AS model_id, m.name AS model_name, m.path AS model_path,
                     	t.id AS tracker_id, t.name AS tracker_name, t.path AS tracker_path,
                     	tg.id AS trigger_id, tg.line_start_x, tg.line_start_y, tg.line_end_x, tg.line_end_y, tg.threshold, tg.mechanism,
@@ -130,6 +130,7 @@ class EventReader:
                 """
             ).fetchone()
             return Settings(
+                    recording=setting["recording"],
                     backup_path=setting["backup_path"],
                     photo_path=setting["photo_path"],
                     loglevel=setting["loglevel"],

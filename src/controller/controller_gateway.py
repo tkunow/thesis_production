@@ -149,7 +149,10 @@ class TrackerGateway(ABC):
     def unsubscribe_to_log(self, queue) -> None:
         """ unsubcribe from log """
 
-    # TODO: handle Framestore
     @abstractmethod
     async def next_frame(self, sequence: int) -> tuple[bytes, int]:
         """ Return next frame in Framestore """
+
+    @abstractmethod
+    def get_updated_frame(self) -> float | None:
+        """ Return time the frame got uppdated """

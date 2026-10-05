@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import type { VideoConfig, OverlayVisibility, LineConfig, RoiConfig } from './types/video';
+import type { Settings, LineConfig, RoiConfig } from './types/video';
 
 const ENDPOINT_RADIUS = 10;
 const ROI_STRIDE = 32;
@@ -45,12 +45,12 @@ function drawRoiCorners(context: CanvasRenderingContext2D, canvas: HTMLCanvasEle
 }
 
 type FrameCanvasProps = {
-    config: VideoConfig;
-    visibility: OverlayVisibility;
+    config: Settings;
+    visibility: { trigger: boolean; roi: boolean };
 } & (
     | {
         edit: true;
-        onChange: (config: VideoConfig) => void;
+        onChange: (config: Settings) => void;
     }
     | {
         edit: false;
@@ -204,15 +204,15 @@ export default function FrameCanvas(props: FrameCanvasProps) {
 
                     const overlay = overlayRef.current;
                     if (overlay.visibility.roi) {
-                        drawRoi(context, overlay.config.roiRect);
-                        if (overlay.edit) drawRoiCorners(context, canvas, overlay.config.roiRect);
+                        drawRoi(context, overlay.config.roi);
+                        if (overlay.edit) drawRoiCorners(context, canvas, overlay.config.roi);
                     }
                     if (overlay.visibility.trigger) {
-                        drawTriggerThreshold(context, overlay.config.line);
-                        drawLine(context, overlay.config.line);
+                        drawTriggerThreshold(context, overlay.config.trigger);
+                        drawLine(context, overlay.config.trigger);
                         if (overlay.edit) {
-                            drawEndpointCircle(context, canvas, overlay.config.line, 'start');
-                            drawEndpointCircle(context, canvas, overlay.config.line, 'end');
+                            drawEndpointCircle(context, canvas, overlay.config.trigger, 'start');
+                            drawEndpointCircle(context, canvas, overlay.config.trigger, 'end');
                         }
                     }
                 }
@@ -240,12 +240,12 @@ export default function FrameCanvas(props: FrameCanvasProps) {
 
     const handlePointerDown = (event: CanvasPointerEvent) => {
         if (!props.edit || event.button !== 0) return;
-        const line = props.config.line;
+        const line = props.config.trigger;
 
         const canvas = event.currentTarget;
 
         const corner = props.visibility.roi
-            ? findNearbyRoiCorner(event, canvas, props.config.roiRect) : null;
+            ? findNearbyRoiCorner(event, canvas, props.config.roi) : null;
         if (corner) {
             draggedRoiCornerRef.current = corner;
             draggedPointRef.current = null;
@@ -264,13 +264,13 @@ export default function FrameCanvas(props: FrameCanvasProps) {
 
     const handlePointerMove = (event: CanvasPointerEvent) => {
         if (!props.edit) return;
-        const line = props.config.line;
+        const line = props.config.trigger;
 
         const canvas = event.currentTarget;
 
         const corner = draggedRoiCornerRef.current;
         if (corner && props.visibility.roi) {
-            const roi = props.config.roiRect;
+            const roi = props.config.roi;
             const position = getCanvasPosition(event, canvas);
             const left = corner.endsWith('left');
             const top = corner.startsWith('top');
@@ -287,7 +287,7 @@ export default function FrameCanvas(props: FrameCanvasProps) {
                 || Math.ceil(minY / ROI_STRIDE) > Math.floor(maxY / ROI_STRIDE)) return;
             props.onChange({
                 ...props.config,
-                roiRect: {
+                roi: {
                     ...roi,
                     [left ? 'roi_left_up_x' : 'roi_right_down_x']: snap(position.x, minX, maxX),
                     [top ? 'roi_left_up_y' : 'roi_right_down_y']: snap(position.y, minY, maxY),
@@ -305,7 +305,7 @@ export default function FrameCanvas(props: FrameCanvasProps) {
 
             props.onChange({
                 ...props.config,
-                line: {
+                trigger: {
                     ...line,
                     [`line_${draggedPoint}_x`]: x,
                     [`line_${draggedPoint}_y`]: y,

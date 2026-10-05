@@ -18,19 +18,29 @@ export interface RoiConfig {
 
 export interface StreamConfig {
     source: string;
-    fps: number;
+    fps: number | null;
     width: number;
     height: number;
     id: number;
 }
 
-export interface VideoConfig {
-    line: LineConfig;
-    roiRect: RoiConfig;
-    stream: StreamConfig;
+export interface GenericModel {
+    id: number;
+    name: string;
+    path: string;
 }
 
-export interface OverlayVisibility {
-    trigger: boolean;
-    roi: boolean;
+export interface Settings {
+    recording: boolean;
+    backup_path: string;
+    photo_path: string;
+    loglevel: number;
+    log_path: string;
+    trigger_active: boolean;
+    roi_active: boolean;
+    current_tracker: GenericModel
+    current_model: GenericModel
+    trigger: LineConfig;
+    roi: RoiConfig;
+    stream: StreamConfig;
 }

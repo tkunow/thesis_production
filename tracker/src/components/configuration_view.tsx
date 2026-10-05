@@ -3,13 +3,13 @@ import { useEffect, useState } from "react";
 import ViewNav from "./Viewnav";
 import Button from "./Button";
 import FrameCanvas from "./Canvas";
-import type { LineConfig, RoiConfig, StreamConfig, VideoConfig } from "./types/video";
+import type { Settings } from './types/video';
 
 type ConfigurationOptions = "detection" | "video" | "recording" | "logging";
 
 interface VideoConfProps {
-    config: VideoConfig;
-    onChange: (config: VideoConfig) => void;
+    config: Settings;
+    onChange: (config: Settings) => void;
     onSaveTrigger: () => void;
     onSaveRoi: () => void;
     onSaveStream: () => void;
@@ -109,7 +109,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
                 <section className="flex ml-5">
                     <p className="flex-none m-2">Trigger wählen</p>
                     <select
-                        value={config.line.mechanism}
+                        value={config.trigger.mechanism}
                         disabled={saving}
                         onChange={event => {
                             const mechanism = Number(event.currentTarget.value);
@@ -117,7 +117,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
 
                             onChange({
                                 ...config,
-                                line: { ...config.line, mechanism },
+                                trigger: { ...config.trigger, mechanism },
                             });
                         }}
                     >
@@ -129,7 +129,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
                     <label htmlFor="threshold" className="flex-none m-2">Trigger threshold speichern</label>
                     <input
                         type="number"
-                        value={config.line.threshold}
+                        value={config.trigger.threshold}
                         min="1"
                         step="1"
                         id="threshold"
@@ -140,7 +140,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
 
                             onChange({
                                 ...config,
-                                line: { ...config.line, threshold },
+                                trigger: { ...config.trigger, threshold },
                             });
                         }}
                     />
@@ -171,7 +171,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
 
 export default function ConfigurationView() {
     const [option, setOption] = useState<ConfigurationOptions>("detection");
-    const [videoConfig, setVideoConfig] = useState<VideoConfig | null>(null);
+    const [settings, setSettings] = useState<Settings | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [saveMessage, setSaveMessage] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
@@ -182,9 +182,9 @@ export default function ConfigurationView() {
             try {
                 const response = await fetch('/api/settings', { signal: controller.signal });
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                const result: { trigger: LineConfig; roi: RoiConfig; stream: StreamConfig } = await response.json();
+                const result = await response.json();
                 if (!controller.signal.aborted) {
-                    setVideoConfig({ line: result.trigger, roiRect: result.roi, stream: result.stream });
+                    setSettings(result);
                 }
             } catch (error) {
                 if (!controller.signal.aborted) {
@@ -197,30 +197,30 @@ export default function ConfigurationView() {
         return () => controller.abort();
     }, []);
 
-    const saveConfig = async (target: "line" | "roiRect" | "stream") => {
-        if (!videoConfig || saving) return;
-        const { line, roiRect, stream } = videoConfig;
-        if (target === "roiRect" && (
-            roiRect.roi_right_down_x <= roiRect.roi_left_up_x ||
-            roiRect.roi_right_down_y <= roiRect.roi_left_up_y
+    const saveConfig = async (target: "trigger" | "roi" | "stream") => {
+        if (!settings || saving) return;
+        const { trigger, roi, stream } = settings;
+        if (target === "roi" && (
+            roi.roi_right_down_x <= roi.roi_left_up_x ||
+            roi.roi_right_down_y <= roi.roi_left_up_y
         )) {
             setSaveMessage('Die rechte untere ROI-Ecke muss rechts unterhalb der linken oberen Ecke liegen.');
             return;
         }
-        const body = target === "line" ? {
-            id: line.id,
-            line_start_x: line.line_start_x,
-            line_start_y: line.line_start_y,
-            line_end_x: line.line_end_x,
-            line_end_y: line.line_end_y,
-            threshold: line.threshold,
-            mechanism: line.mechanism,
-        } : target === "roiRect" ? {
-            id: roiRect.id,
-            roi_left_up_x: roiRect.roi_left_up_x,
-            roi_left_up_y: roiRect.roi_left_up_y,
-            roi_right_down_x: roiRect.roi_right_down_x,
-            roi_right_down_y: roiRect.roi_right_down_y,
+        const body = target === "trigger" ? {
+            id: trigger.id,
+            line_start_x: trigger.line_start_x,
+            line_start_y: trigger.line_start_y,
+            line_end_x: trigger.line_end_x,
+            line_end_y: trigger.line_end_y,
+            threshold: trigger.threshold,
+            mechanism: trigger.mechanism,
+        } : target === "roi" ? {
+            id: roi.id,
+            roi_left_up_x: roi.roi_left_up_x,
+            roi_left_up_y: roi.roi_left_up_y,
+            roi_right_down_x: roi.roi_right_down_x,
+            roi_right_down_y: roi.roi_right_down_y,
         } : {
             id: stream.id,
             source: stream.source,
@@ -232,7 +232,7 @@ export default function ConfigurationView() {
         setSaveMessage(null);
         try {
             const response = await fetch(
-                target === "line" ? '/api/settings/triggerline' : target === "roiRect" ? '/api/settings/roi' : '/api/settings/stream',
+                target === "trigger" ? '/api/settings/triggerline' : target === "roi" ? '/api/settings/roi' : '/api/settings/stream',
                 {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
@@ -240,7 +240,7 @@ export default function ConfigurationView() {
                 },
             );
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            setSaveMessage(target === "line" ? 'Triggerlinie gespeichert.' : target === "roiRect" ? 'ROI gespeichert.' : 'Stream gespeichert.');
+            setSaveMessage(target === "trigger" ? 'Triggerlinie gespeichert.' : target === "roi" ? 'ROI gespeichert.' : 'Stream gespeichert.');
         } catch (error) {
             console.error('Einstellungen konnten nicht gespeichert werden', error);
             setSaveMessage('Speichern fehlgeschlagen. Bitte erneut versuchen.');
@@ -262,13 +262,13 @@ export default function ConfigurationView() {
                 {option === "recording" && <p>recording</p>}
                 {option === "logging" && <p>logging</p>}
                 {option === "video" && (
-                    loadError ? <p role="alert">{loadError}</p> : videoConfig ? (
+                    loadError ? <p role="alert">{loadError}</p> : settings ? (
                         <>
                             <VideoConf
-                                config={videoConfig}
-                                onChange={setVideoConfig}
-                                onSaveTrigger={() => saveConfig("line")}
-                                onSaveRoi={() => saveConfig("roiRect")}
+                                config={settings}
+                                onChange={setSettings}
+                                onSaveTrigger={() => saveConfig("trigger")}
+                                onSaveRoi={() => saveConfig("roi")}
                                 onSaveStream={() => saveConfig("stream")}
                                 saving={saving}
                             />

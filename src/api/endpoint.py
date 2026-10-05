@@ -1,6 +1,7 @@
 import asyncio
 from pathlib import Path
 from typing import Annotated
+from time import time
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
@@ -9,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from controller.controller_gateway import TrackerGateway
 from data_struct import (
     ControllerConfig, GenericModel, Roi, RoiConfig, Settings, Stream,
-    TriggerLine, VehicleCount, VehicleEvent,
+    TriggerLine, VehicleCount, VehicleEvent, ControllerStatus
 )
 
 router = APIRouter()
@@ -47,9 +48,17 @@ async def health() -> dict:
     return {'status': 'ok'}
 
 
-@router.get('/api/status')
-async def status():
-    raise HTTPException(501, 'Statusabfrage ist im TrackerGateway noch nicht verfügbar')
+@router.get('/api/status', response_model=ControllerStatus)
+async def status(gateway: Gateway) -> ControllerStatus:
+    updated_frame = gateway.get_updated_frame()
+    age= time() - updated_frame if updated_frame else None
+
+    return ControllerStatus (
+        status="ok",
+        msg="show app status",
+        ready=age is not None and age < 5,
+        tracking_fps=None,
+    )
 
 
 @router.get('/api/vehicles', response_model=list[VehicleEvent])

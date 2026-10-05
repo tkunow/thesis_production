@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 
 import FrameCanvas from './Canvas';
 import Button from './Button';
-import type { LineConfig, RoiConfig, StreamConfig, VideoConfig } from './types/video';
+import type { Settings } from './types/video';
 
 interface StatProps{
     label: string;
@@ -15,12 +15,18 @@ interface VehicleCount {
     week: number;
 }
 
+interface VehiclePhoto {
+    id: number;
+    path: string;
+    date: string;
+}
+
 interface VehicleEvent {
     id: number;
     detected_at: string;
     vehicle_class: string;
     confidence: number;
-    path: string;
+    photo: VehiclePhoto | null;
 }
 const emptyCounts = { total: 0, today: 0, week: 0 };
 const pageSize = 15;
@@ -43,7 +49,7 @@ function VehicleOverview(){
                     responseLast.json(),
                 ]) 
                 setCounts(resultCount);
-                setLastEvent(resultLast[0]);
+                setLastEvent(resultLast[0] ?? null);
             } catch(error) {
                 console.error("Fahrzeugevents konnten nicht geladen werden", error);
             }
@@ -77,7 +83,11 @@ function VehicleOverview(){
                 </header>
                 {lastEvent ? (
                     <div className=''>
-                        <img src={`/api/vehicles/${lastEvent.id}/image`} alt={lastEvent.path} />
+                        {lastEvent.photo ? (
+                            <img src={`/api/vehicles/${lastEvent.id}/image`} alt={`Fahrzeug ${lastEvent.id}: ${lastEvent.vehicle_class}`} />
+                        ) : (
+                            <p>Kein Foto vorhanden</p>
+                        )}
                         <ul className='flex'>
                             <li className=''>
                                 ID {lastEvent.id}
@@ -119,7 +129,7 @@ function EventList(){
     useEffect(() => {
         const updateVehiclteEvents = async () => {
             try {
-                const response = await fetch(`/api/vehicles?pageSize=${pageSize * nextPage}&startIndex=${pageSize * (nextPage - 1)}`, { cache: 'no-store' });
+                const response = await fetch(`/api/vehicles?pageSize=${pageSize}&startIndex=${pageSize * (nextPage - 1)}`, { cache: 'no-store' });
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const result = await response.json();
 
@@ -175,8 +185,13 @@ function EventList(){
 }
 
 export default function LiveView(){
-    const [videoConfig, setVideoConfig] = useState<VideoConfig | null>(null);
+    const [settings, setSettings] = useState<Settings | null>(null);
     const [configError, setConfigError] = useState<string | null>(null);
+    const [online, setOnline] = useState(false);
+    const [showTrigger, setShowTrigger] = useState(false);
+    const [showRoi, setShowRoi] = useState(false);
+    const [tracking_fps, setTrackingFPS] = useState<number | null>(null);
+    const [showDebug, setShowDebug] = useState(false);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -184,9 +199,11 @@ export default function LiveView(){
             try {
                 const response = await fetch('/api/settings', { signal: controller.signal });
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                const result: { trigger: LineConfig; roi: RoiConfig; stream: StreamConfig } = await response.json();
+                const result = await response.json();
                 if (!controller.signal.aborted) {
-                    setVideoConfig({ line: result.trigger, roiRect: result.roi, stream: result.stream });
+                    setSettings(result);
+                    setShowTrigger(result.trigger_active);
+                    setShowRoi(result.roi_active);
                 }
             } catch (error) {
                 if (!controller.signal.aborted) {
@@ -198,13 +215,6 @@ export default function LiveView(){
         loadConfig();
         return () => controller.abort();
     }, []);
-
-    const [online, setOnline] = useState(false);
-    const [showTrigger, setShowTrigger] = useState(false);
-    const [showRoi, setShowRoi] = useState(false);
-    const [tracking_fps, setTrackingFPS] = useState<number | null>(null);
-    const [showDebug, setShowDebug] = useState(false);
-    const [recordingEnabled, setRecordingEnabled] = useState(false);
 
     const activateShowTrigger = async () => {
         try {
@@ -242,11 +252,9 @@ export default function LiveView(){
         const updateStatus = async () => {
             try {
                 const response = await fetch('/api/status', {cache: 'no-store'});
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const status = await response.json();
                 setOnline(status.ready);
-                setRecordingEnabled(status.recording_enabled);
-                setShowTrigger(status.show_trigger);
-                setShowRoi(status.show_roi);
                 setTrackingFPS(status.tracking_fps ?? null);
             } catch {
                 setOnline(false);
@@ -264,10 +272,10 @@ export default function LiveView(){
             <div className='flex h-full min-h-0 flex-col px-5'>
                 <div className='flex w-full shrink-0 px-2 py-3 border-slate-600 border-x-2 border-b-2 rounded-b-lg'>
                     <div className='mx-1 my-auto'>
-                        <p className='mx-2 text-sm'>{videoConfig?.stream.source || '-'}</p>
+                        <p className='mx-2 text-sm'>{settings?.stream.source || '-'}</p>
                         <div className='flex'>
-                            <p className='mx-2'>Stream FPS: {videoConfig?.stream.fps || '-'} | Verarbeitungs FPS: {tracking_fps?.toFixed(1) || '-'}</p>
-                            <p className='mx-2'>Auflösung: {videoConfig?.stream.width || '-'}x{videoConfig?.stream.height || '-'}</p>
+                            <p className='mx-2'>Stream FPS: {settings?.stream.fps || '-'} | Verarbeitungs FPS: {tracking_fps?.toFixed(1) || '-'}</p>
+                            <p className='mx-2'>Auflösung: {settings?.stream.width || '-'}x{settings?.stream.height || '-'}</p>
                         </div>
                     </div>
                     <div className='flex mx-auto'>
@@ -275,10 +283,10 @@ export default function LiveView(){
                             Zeige Trigger {showTrigger ? 'ausschalten' : 'einschalten'}
                         </Button>
                         <Button onClick={activateShowRoi} disabled={!online}>
-                            Zeige Roi {showTrigger ? 'ausschalten' : 'einschalten'}
+                            Zeige Roi {showRoi ? 'ausschalten' : 'einschalten'}
                         </Button>
                         <Button onClick={activateShowDebug} disabled={!online}>
-                            Zeige Debug {showTrigger ? 'ausschalten' : 'einschalten'}
+                            Zeige Debug {showDebug ? 'ausschalten' : 'einschalten'}
                         </Button>
                     </div>
                     <div className='ml-auto my-auto'>
@@ -288,9 +296,9 @@ export default function LiveView(){
                 </div>
                 <div className='flex max-h-[60%] shrink-0 py-3'>
                     <div className='min-w-80 flex-1 mr-2'>
-                        {configError ? <p role="alert">{configError}</p> : videoConfig ? (
+                        {configError ? <p role="alert">{configError}</p> : settings ? (
                             <FrameCanvas
-                                config={videoConfig}
+                                config={settings}
                                 visibility={{ trigger: showTrigger, roi: showRoi }}
                                 edit={false}
                             />) : <p>Video-Konfiguration wird geladen …</p>}

@@ -11,9 +11,6 @@ class ControllerConfig(StatusConfig):
 
 class ControllerStatus(StatusConfig):
     ready: bool
-    recording_enabled: bool
-    show_trigger: bool
-    show_roi: bool
     tracking_fps: float | None
 
 class LineConfig(BaseModel):
@@ -73,8 +70,8 @@ class Settings(BaseModel):
     photo_path: str
     loglevel: int
     log_path: str
-    trigger_active: int
-    roi_active: int
+    trigger_active: bool
+    roi_active: bool
     stream: Stream
     current_model: GenericModel
     current_tracker: GenericModel

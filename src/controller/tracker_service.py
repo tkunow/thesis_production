@@ -137,3 +137,5 @@ class TrackerService(TrackerGateway):
     async def next_frame(self, sequence: int) -> tuple[bytes, int]:
         return await self.frame_store.next_frame(sequence)
 
+    def get_updated_frame(self) -> float | None:
+        return self.frame_store.updated_at

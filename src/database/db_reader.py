@@ -130,13 +130,13 @@ class EventReader:
                 """
             ).fetchone()
             return Settings(
-                    recording=setting["recording"],
+                    recording=bool(setting["recording"]),
                     backup_path=setting["backup_path"],
                     photo_path=setting["photo_path"],
                     loglevel=setting["loglevel"],
                     log_path=setting["log_path"],
-                    trigger_active=setting["trigger_active"],
-                    roi_active=setting["roi_active"],
+                    trigger_active=bool(setting["trigger_active"]),
+                    roi_active=bool(setting["roi_active"]),
                     stream=Stream(
                         id=setting["source_id"],
                         source=setting["stream_source"],

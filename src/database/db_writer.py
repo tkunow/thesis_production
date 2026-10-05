@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .schema import initialize_schema, TABLES
-from data_struct import GenericModel, LineConfig, Roi, RoiConfig, Stream, TriggerLine
+from data_struct import GenericModel, LineConfig, Roi, RoiConfig, Stream, TriggerLine, DetectionModel
 
 
 LOGGER = logging.getLogger("database")
@@ -190,10 +190,10 @@ class EventWriter:
                 raise
         return self._execute(operation)
 
-    def set_model(self, model_id: int) -> GenericModel:
+    def set_model(self, model_id: int) -> DetectionModel:
         def operation(connection):
             row = connection.execute(
-                "SELECT id, name, path FROM model WHERE id = ?",
+                "SELECT id, name, path, class FROM model WHERE id = ?",
                 (model_id,),
             ).fetchone()
 
@@ -207,10 +207,11 @@ class EventWriter:
                 """,
                 (model_id,)
             )
-            return GenericModel(
+            return DetectionModel(
                 id=row["id"],
                 name=row["name"],
                 path=row["path"],
+                detection_class=row["class"],
             )
         return self._execute(operation)
 

@@ -51,6 +51,9 @@ class GenericModel(BaseModel):
     name: str
     path: str
 
+class DetectionModel(GenericModel):
+    detection_class: int
+
 class TriggerLine(LineConfig):
     id: int
 

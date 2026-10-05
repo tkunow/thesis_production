@@ -30,6 +30,13 @@ export interface GenericModel {
     path: string;
 }
 
+export interface DetectionModel {
+    id: number;
+    name: string;
+    path: string;
+    detection_class: number;
+}
+
 export interface Settings {
     recording: boolean;
     backup_path: string;
@@ -39,7 +46,7 @@ export interface Settings {
     trigger_active: boolean;
     roi_active: boolean;
     current_tracker: GenericModel
-    current_model: GenericModel
+    current_model: DetectionModel;
     trigger: LineConfig;
     roi: RoiConfig;
     stream: StreamConfig;

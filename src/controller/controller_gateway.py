@@ -97,26 +97,26 @@ class TrackerGateway(ABC):
         """
 
     @abstractmethod
-    def get_models(self) -> list[GenericModel]:
+    def get_models(self) -> list[DetectionModel]:
         """ Return list of detection models """
 
     @abstractmethod
-    def get_current_model(self) -> GenericModel:
+    def get_current_model(self) -> DetectionModel:
         """ Return currently used detection model """
 
     @abstractmethod
-    def get_specific_model(self, model_id: int) -> GenericModel | None:
+    def get_specific_model(self, model_id: int) -> DetectionModel | None:
         """ Return specific detection model """
 
     @abstractmethod
-    def set_current_model(self, model_id) -> GenericModel:
+    def set_current_model(self, model_id) -> DetectionModel:
         """ Set new detection model in VehicleCounter and save it in Database 
 
             Args:
                 model_id (int)
 
             Return:
-                GenericModel
+                DetetionModel
         """
 
     @abstractmethod

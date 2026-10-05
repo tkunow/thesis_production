@@ -41,13 +41,13 @@ class DBMapper(DBFrontendGateway, DBProcessingGateway):
     def get_backup(self) -> list[GenericItem]:
         return self.reader.get_backup()
 
-    def get_models(self) -> list[GenericModel]:
+    def get_models(self) -> list[DetectionModel]:
         return self.reader.get_models()
 
-    def get_current_model(self) -> GenericModel:
+    def get_current_model(self) -> DetectionModel:
         return self.reader.get_current_model()
 
-    def get_specific_model(self, model_id: int) -> GenericModel | None:
+    def get_specific_model(self, model_id: int) -> DetectionModel | None:
         if model_id < 0:
             LOGGER.error("model_id needs to be bigger than 0")
             return None
@@ -98,7 +98,7 @@ class DBMapper(DBFrontendGateway, DBProcessingGateway):
     def set_roi_show(self, active: int) -> None:
         self.writer.set_roi_show(active)
 
-    def set_model(self, model_id: int) -> GenericModel:
+    def set_model(self, model_id: int) -> DetectionModel:
         if model_id < 0:
             raise SyntaxError("model_id muss größer 0 sein")
         return self.writer.set_model(model_id)

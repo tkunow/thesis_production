@@ -95,13 +95,21 @@ class StreamView(ProcessingController):
                         model.export_model(size)
                 session_id = str(uuid4())
                 counter = VehicleCounter(
-                    model=model.get_model(), tracker=resolve_asset_path(settings.current_tracker.path),
-                    show=False, imgsz=model.imgsz, verbose=False, conf=0.5,
+                    model=model.get_model(),
+                    tracker=resolve_asset_path(settings.current_tracker.path),
+                    show=False,
+                    imgsz=model.imgsz,
+                    verbose=False,
+                    conf=0.5,
+                    classes=[settings.current_model.detection_class],
                     trigger_line=Line(Point(line.line_start_x, line.line_start_y),
                                       Point(line.line_end_x, line.line_end_y)),
-                    threshold=line.threshold, mechanism=mechanism,
-                    recording_dir=settings.photo_path, recording_enable=settings.recording,
-                    session_id=session_id, on_vehicle_event=self.process_events.set_vehicle_events,
+                    threshold=line.threshold,
+                    mechanism=mechanism,
+                    recording_dir=settings.photo_path,
+                    recording_enable=settings.recording,
+                    session_id=session_id,
+                    on_vehicle_event=self.process_events.set_vehicle_events,
                 )
                 counter.track_add_args["rect"] = False
             except Exception:

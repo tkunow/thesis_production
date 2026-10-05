@@ -7,7 +7,7 @@ from controller.frame_store import FrameStore
 from controller.log_handler import LogStreamHandler
 from processing.processing_controller import ProcessingController
 from database.db_gateway import DBFrontendGateway
-from data_struct import GenericItem, GenericModel, Roi, RoiConfig, Settings, Stream, TriggerLine, VehicleCount, VehicleEvent
+from data_struct import GenericItem, GenericModel, Roi, RoiConfig, Settings, Stream, TriggerLine, VehicleCount, VehicleEvent, DetectionModel
 
 Result = TypeVar("Result")
 
@@ -98,16 +98,16 @@ class TrackerService(TrackerGateway):
             self._database.set_roi_show(active)
             return active
 
-    def get_models(self) -> list[GenericModel]:
+    def get_models(self) -> list[DetectionModel]:
         return self._database.get_models()
 
-    def get_current_model(self) -> GenericModel:
+    def get_current_model(self) -> DetectionModel:
         return self._database.get_current_model()
 
-    def get_specific_model(self, model_id: int) -> GenericModel | None:
+    def get_specific_model(self, model_id: int) -> DetectionModel | None:
         return self._database.get_specific_model(model_id)
 
-    def set_current_model(self, model_id) -> GenericModel:
+    def set_current_model(self, model_id) -> DetectionModel:
         with self._settings_lock:
             previous = self._database.get_settings()
             return self._update_settings(

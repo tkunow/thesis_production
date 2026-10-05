@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from controller.controller_gateway import TrackerGateway
 from data_struct import (
-    ControllerConfig, GenericModel, Roi, RoiConfig, Settings, Stream,
+    ControllerConfig, GenericModel, Roi, RoiConfig, Settings, Stream, DetectionModel,
     TriggerLine, VehicleCount, VehicleEvent, ControllerStatus, StatusConfig
 )
 
@@ -121,21 +121,21 @@ async def change_roi_show(gateway: Gateway):
     return ControllerConfig(status='ok', msg=f'roi show changed to {enabled}', enabled=enabled)
 
 
-@router.get('/api/settings/model', response_model=list[GenericModel])
+@router.get('/api/settings/model', response_model=list[DetectionModel])
 async def get_models(gateway: Gateway):
     return await call_gateway(gateway.get_models)
 
 
-@router.get('/api/settings/model/current', response_model=GenericModel)
+@router.get('/api/settings/model/current', response_model=DetectionModel)
 async def get_current_model(gateway: Gateway):
     return await call_gateway(gateway.get_current_model)
 
 
-@router.get('/api/settings/model/{model_id}', response_model=GenericModel)
+@router.get('/api/settings/model/{model_id}', response_model=DetectionModel)
 async def get_specific_model(model_id: int, gateway: Gateway):
     return require_found(await call_gateway(gateway.get_specific_model, model_id), 'Modell nicht gefunden')
 
-@router.post('/api/settings/model/current/{model_id}', response_model=GenericModel)
+@router.post('/api/settings/model/current/{model_id}', response_model=DetectionModel)
 async def change_model(gateway: Gateway, model_id: int):
     return await call_gateway(gateway.set_current_model, model_id)
 

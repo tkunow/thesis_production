@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS model (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     path TEXT NOT NULL,
+    class INTEGER NOT NULL,
     UNIQUE(name, path)
 );
 CREATE TABLE IF NOT EXISTS tracker (
@@ -90,10 +91,10 @@ SELECT v.id, v.detected_at, v.vehicle_class, v.confidence, p.path FROM vehicle_e
 LEFT JOIN photo_vehicle_events AS pve ON pve.vehicle_event_id == v.id
 LEFT JOIN photo AS p ON p.id == pve.photo_id
 ORDER BY v.detected_at DESC;
-INSERT OR REPLACE INTO model (id, name, path) 
+INSERT OR REPLACE INTO model (id, name, path, class) 
 VALUES 
-    (1, "visdrone", "detection/visdrone.pt"),
-    (2, "default", "detection/yolo26n.pt");
+    (1, "visdrone", "detection/visdrone.pt", 3),
+    (2, "default", "detection/yolo26n.pt", 2);
 INSERT OR REPLACE INTO tracker (id, name, path) 
 VALUES 
     (1, "deepocsort", "tracking/deepocsort.yaml"),

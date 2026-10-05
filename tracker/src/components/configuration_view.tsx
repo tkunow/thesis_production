@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import ViewNav from "./Viewnav";
 import Button from "./Button";
 import FrameCanvas from "./Canvas";
-import type { Settings, GenericModel } from './types/video';
+import type { Settings, GenericModel, DetectionModel } from './types/video';
 
 type ConfigurationOptions = "detection" | "video" | "recording" | "logging";
 
@@ -177,7 +177,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
 }
 
 function DetectionConf({config, onChange, onSaveModel, saving}: DetectionConfProps) {
-    const [models, setModels] = useState<GenericModel[] | null>(null)
+    const [models, setModels] = useState<DetectionModel[] | null>(null)
 
     useEffect(() => {
         const getModels = async () => {

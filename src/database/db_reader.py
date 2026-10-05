@@ -115,7 +115,7 @@ class EventReader:
             setting = connection.execute(
                 """
                     SELECT s.recording, s.source, s.backup_path, s.photo_path, s.loglevel, s.log_path, s.trigger_line, s.trigger_active, s.roi, s.roi_active,
-                    	m.id AS model_id, m.name AS model_name, m.path AS model_path,
+                    	m.id AS model_id, m.name AS model_name, m.path AS model_path, m.class,
                     	t.id AS tracker_id, t.name AS tracker_name, t.path AS tracker_path,
                     	tg.id AS trigger_id, tg.line_start_x, tg.line_start_y, tg.line_end_x, tg.line_end_y, tg.threshold, tg.mechanism,
                     	r.id AS roi_id, r.roi_left_up_x, r.roi_left_up_y, r.roi_right_down_x, r.roi_right_down_y,
@@ -144,10 +144,11 @@ class EventReader:
                         width=setting["width"],
                         height=setting["height"],
                     ),
-                    current_model=GenericModel(
+                    current_model=DetectionModel(
                         id=setting["model_id"],
                         name=setting["model_name"],
-                        path=setting["model_path"]
+                        path=setting["model_path"],
+                        detection_class=setting["class"]
                     ),
                     current_tracker=GenericModel(
                         id=setting["tracker_id"],
@@ -192,46 +193,49 @@ class EventReader:
             ).fetchone()
             return int(dict(row)["roi_active"])
 
-    def get_models(self) -> list[GenericModel]:
+    def get_models(self) -> list[DetectionModel]:
         with closing(self._connect()) as connection:
             rows = connection.execute(
-                """SELECT id, name, path
+                """SELECT id, name, path, class
                     FROM model 
                 """
             ).fetchall()
-            return (list([GenericModel(
+            return (list([DetectionModel(
                 id=row["id"],
                 name=row["name"],
                 path=row["path"],
+                detection_class=row["class"],
             ) for row in rows]))
 
-    def get_current_model(self) -> GenericModel:
+    def get_current_model(self) -> DetectionModel:
         with closing(self._connect()) as connection:
             row = connection.execute(
-                """SELECT model.id, model.name, model.path
+                """SELECT model.id, model.name, model.path, model.class
                     FROM settings 
                     INNER JOIN model ON settings.current_model == model.id 
                     WHERE settings.id == 1
                 """
             ).fetchone()
-            return GenericModel(
+            return DetectionModel(
                 id=row["id"],
                 name=row["name"],
                 path=row["path"],
+                detection_class=row["class"],
             )
 
-    def get_specific_model(self, model_id: int) -> GenericModel | None:
+    def get_specific_model(self, model_id: int) -> DetectionModel | None:
         with closing(self._connect()) as connection:
             row = connection.execute(
-                """SELECT id, name, path 
+                """SELECT id, name, path , class
                     FROM model 
                     WHERE id == ?
                 """, (model_id,)
             ).fetchone()
-            return GenericModel(
+            return DetectionModel(
                 id=row["id"],
                 name=row["name"],
                 path=row["path"],
+                detection_class=row["class"],
             ) if row is not None else None
 
     def get_trackers(self) -> list[GenericModel]:

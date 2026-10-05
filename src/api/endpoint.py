@@ -57,7 +57,7 @@ async def status(gateway: Gateway) -> ControllerStatus:
         status="ok",
         msg="show app status",
         ready=age is not None and age < 5,
-        tracking_fps=None,
+        tracking_fps=gateway.get_tracking_fps(),
     )
 
 

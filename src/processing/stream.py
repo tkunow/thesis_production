@@ -96,7 +96,7 @@ class StreamView(ProcessingController):
                 session_id = str(uuid4())
                 counter = VehicleCounter(
                     model=model.get_model(), tracker=resolve_asset_path(settings.current_tracker.path),
-                    show=False, imgsz=model.imgsz, verbose=False, conf=0.6,
+                    show=False, imgsz=model.imgsz, verbose=False, conf=0.5,
                     trigger_line=Line(Point(line.line_start_x, line.line_start_y),
                                       Point(line.line_end_x, line.line_end_y)),
                     threshold=line.threshold, mechanism=mechanism,

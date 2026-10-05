@@ -142,6 +142,14 @@ class TrackerGateway(ABC):
         """
 
     @abstractmethod
+    def get_tracking_fps(self) -> float | None:
+        """ Return FPS from ProcessingController 
+    
+            Return:
+                float
+        """
+
+    @abstractmethod
     def reset(self) -> None:
         """ Reset database and saved vehicles, backups, logs """
 

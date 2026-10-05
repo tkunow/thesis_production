@@ -125,6 +125,9 @@ class TrackerService(TrackerGateway):
                 previous,
             )
 
+    def get_tracking_fps(self) -> float:
+        return self._process_controller.get_tracking_fps()
+
     def reset(self) -> None:
         pass
 

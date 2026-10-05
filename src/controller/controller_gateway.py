@@ -108,6 +108,17 @@ class TrackerGateway(ABC):
         """ Return specific detection model """
 
     @abstractmethod
+    def set_current_model(self, model_id) -> GenericModel:
+        """ Set new detection model in VehicleCounter and save it in Database 
+
+            Args:
+                model_id (int)
+
+            Return:
+                GenericModel
+        """
+
+    @abstractmethod
     def get_tracker(self) -> list[GenericModel]:
         """ Return list of tracking models """
 
@@ -118,6 +129,17 @@ class TrackerGateway(ABC):
     @abstractmethod
     def get_specific_tracker(self, tracking_id: int) -> GenericModel | None:
         """ Return specific tracking model """
+
+    @abstractmethod
+    def set_current_tracker(self, tracker_id) -> GenericModel:
+        """ Set new tracker model in VehicleCounter and save it in Database 
+
+            Args:
+                tracker_id (int)
+
+            Return:
+                GenericModel
+        """
 
     @abstractmethod
     def reset(self) -> None:

@@ -98,6 +98,15 @@ class TrackerService(TrackerGateway):
     def get_specific_model(self, model_id: int) -> GenericModel | None:
         return self._database.get_specific_model(model_id)
 
+    def set_current_model(self, model_id) -> GenericModel:
+        with self._settings_lock:
+            previous = self._database.get_settings()
+            return self._update_settings(
+                lambda: self._database.set_model(model_id),
+                lambda: self._database.set_model(previous.current_model.id),
+                previous,
+            )
+
     def get_tracker(self) -> list[GenericModel]:
         return self._database.get_trackers()
 
@@ -106,6 +115,15 @@ class TrackerService(TrackerGateway):
 
     def get_specific_tracker(self, tracking_id: int) -> GenericModel | None:
         return self._database.get_specific_tracker(tracking_id)
+
+    def set_current_tracker(self, tracker_id) -> GenericModel:
+        with self._settings_lock:
+            previous = self._database.get_settings()
+            return self._update_settings(
+                lambda: self._database.set_tracker(tracker_id),
+                lambda: self._database.set_tracker(previous.current_tracker.id),
+                previous,
+            )
 
     def reset(self) -> None:
         pass

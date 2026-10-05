@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from controller.controller_gateway import TrackerGateway
 from data_struct import (
     ControllerConfig, GenericModel, Roi, RoiConfig, Settings, Stream,
-    TriggerLine, VehicleCount, VehicleEvent, ControllerStatus
+    TriggerLine, VehicleCount, VehicleEvent, ControllerStatus, StatusConfig
 )
 
 router = APIRouter()
@@ -135,10 +135,9 @@ async def get_current_model(gateway: Gateway):
 async def get_specific_model(model_id: int, gateway: Gateway):
     return require_found(await call_gateway(gateway.get_specific_model, model_id), 'Modell nicht gefunden')
 
-
-@router.post('/api/settings/model/current/{model_id}')
-async def change_model(model_id: int):
-    raise HTTPException(501, 'Modellwechsel ist im TrackerGateway noch nicht verfügbar')
+@router.post('/api/settings/model/current/{model_id}', response_model=GenericModel)
+async def change_model(gateway: Gateway, model_id: int):
+    return await call_gateway(gateway.set_current_model, model_id)
 
 
 @router.get('/api/settings/tracker', response_model=list[GenericModel])
@@ -156,9 +155,9 @@ async def get_specific_tracker(tracker_id: int, gateway: Gateway):
     return require_found(await call_gateway(gateway.get_specific_tracker, tracker_id), 'Tracker nicht gefunden')
 
 
-@router.post('/api/settings/tracker/current/{tracker_id}')
-async def change_tracker(tracker_id: int):
-    raise HTTPException(501, 'Trackerwechsel ist im TrackerGateway noch nicht verfügbar')
+@router.post('/api/settings/tracker/current/{tracker_id}', response_model=GenericModel)
+async def change_tracker(gateway: Gateway, tracker_id: int):
+    return await call_gateway(gateway.set_current_model, tracker_id)
 
 
 # These service methods still contain `pass`. Do not report a successful no-op.

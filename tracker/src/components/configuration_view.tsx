@@ -3,9 +3,16 @@ import { useEffect, useState } from "react";
 import ViewNav from "./Viewnav";
 import Button from "./Button";
 import FrameCanvas from "./Canvas";
-import type { Settings } from './types/video';
+import type { Settings, GenericModel } from './types/video';
 
 type ConfigurationOptions = "detection" | "video" | "recording" | "logging";
+
+interface DetectionConfProps {
+    onSaveModel: () => void;
+    config: Settings;
+    onChange: (config: Settings) => void;
+    saving: boolean;
+}
 
 interface VideoConfProps {
     config: Settings;
@@ -16,14 +23,20 @@ interface VideoConfProps {
     saving: boolean;
 }
 
+function TopicHeader({ content }: { content : string }){
+    return (
+            <section className="flex">
+                <h2 className="flex-none font-bold text-xl">{content}</h2>
+                <hr className="flex-1 bg-slate-600 my-auto mx-3" />
+            </section>
+    )
+}
+
 function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, saving }: VideoConfProps) {
     return (
         <div className="mb-5 flex">
             <div className="flex-auto">
-                <section className="flex">
-                    <h2 className="flex-none font-bold text-xl">Videostream ändern</h2>
-                    <hr className="flex-1 bg-slate-600 my-auto mx-3"></hr>
-                </section>
+                <TopicHeader content="Videostream ändern" />
                 <section className="flex ml-5">
                     <label htmlFor="stream_source" className="flex-none m-2">Videoquelle einstellen</label>
                     <input
@@ -102,10 +115,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
                 <section className="flex justify-center">
                     <button onClick={onSaveStream} disabled={saving} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
                 </section>
-                <section className="flex">
-                    <h2 className="flex-none font-bold text-xl">Trigger bearbeiten</h2>
-                    <hr className="flex-1 bg-slate-600 my-auto mx-3"></hr>
-                </section>
+                <TopicHeader content="Trigger bearbeiten"/>
                 <section className="flex ml-5">
                     <p className="flex-none m-2">Trigger wählen</p>
                     <select
@@ -148,10 +158,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
                 <section className="flex justify-center">
                     <button onClick={onSaveTrigger} disabled={saving} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
                 </section>
-                <section className="flex">
-                    <h2 className="flex-none font-bold text-xl">Roi bearbeiten</h2>
-                    <hr className="flex-1 bg-slate-600 my-auto mx-3"></hr>
-                </section>
+                <TopicHeader content="Roi bearbeiten"/>
                 <section className="flex ml-5">
                     <p className="flex-none m-2">Roi speichern</p>
                     <button onClick={onSaveRoi} disabled={saving} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
@@ -167,6 +174,71 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
             </div>
         </div>
     );
+}
+
+function DetectionConf({config, onChange, onSaveModel, saving}: DetectionConfProps) {
+    const [models, setModels] = useState<GenericModel[] | null>(null)
+
+    useEffect(() => {
+        const getModels = async () => {
+            try {
+                const response = await fetch('/api/settings/model');
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const result = await response.json();
+                setModels(result);
+            }
+            catch(error) {
+                console.error('Erkennungs Models konnten nicht geladen werden');
+            }
+        }
+        getModels()
+    }, []);
+
+    const currentModel = models?.find(
+        model => model.id === config.current_model.id
+    )
+
+    return (
+        <div className="mb-5">
+            <TopicHeader content="Erkennungsmodel einstellen" />
+            <section className="flex ml-5">
+                <p className="flex-none m-2">Model wählen</p>
+                <select
+                    value={currentModel ? String(currentModel.id) : ""}
+                    disabled={saving || !models?.length}
+                    onChange={event => {
+                        const model = models?.find(
+                            item => String(item.id) === event.currentTarget.value
+                        );
+                        if (!model) return;
+
+                        onChange({
+                            ...config,
+                            current_model: model,
+                        });
+                    }}
+                >
+                    {!currentModel && (
+                        <option value="" disabled>
+                            {!models?.length
+                                ? "Keine Modelle verfügbar"
+                                : "Aktuelles Modell nicht verfügbar"}
+                        </option>
+                    )}
+
+                    {models?.map(model => (
+                        <option key={model.id} value={String(model.id)}>
+                            {model.name}
+                        </option>
+                    ))}
+                </select>
+            </section>
+            <section className="flex ml-5">
+                <p className="flex-none m-2">Roi speichern</p>
+                <button onClick={onSaveModel} disabled={saving || !currentModel} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
+            </section>
+        </div>
+    )
 }
 
 export default function ConfigurationView() {
@@ -196,6 +268,25 @@ export default function ConfigurationView() {
         getSettings();
         return () => controller.abort();
     }, []);
+
+    const saveModel = async () => {
+        if (!settings || saving) return;
+        setSaving(true);
+        setSaveMessage(null);
+        try {
+            const response = await fetch(
+                `/api/settings/model/current/${settings.current_model.id}`,
+                { method: 'POST' },
+            );
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            setSaveMessage('Erkennungsmodell gespeichert.');
+        } catch (error) {
+            console.error('Erkennungsmodell konnte nicht gespeichert werden', error);
+            setSaveMessage('Speichern fehlgeschlagen. Bitte erneut versuchen.');
+        } finally {
+            setSaving(false);
+        }
+    };
 
     const saveConfig = async (target: "trigger" | "roi" | "stream") => {
         if (!settings || saving) return;
@@ -258,7 +349,20 @@ export default function ConfigurationView() {
                 { id: "logging", content: <Button onClick={() => setOption("logging")}>Logging</Button> },
             ]} />
             <div className="m-3">
-                {option === "detection" && <p>Erkennung/ Tracking</p>}
+                {option === "detection" && (
+                    loadError ? <p role="alert">{loadError}</p> : settings ? (
+                        <>
+                            <DetectionConf 
+                                onSaveModel={saveModel}
+                                config={settings}
+                                onChange={setSettings}
+                                saving={saving}
+                            />
+                            {saveMessage && <p role="status">{saveMessage}</p>}
+                        </>
+                    ) : <p>Einstellungen werden geladen …</p>
+
+                )}
                 {option === "recording" && <p>recording</p>}
                 {option === "logging" && <p>logging</p>}
                 {option === "video" && (

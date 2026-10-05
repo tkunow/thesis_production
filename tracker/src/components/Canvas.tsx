@@ -11,6 +11,19 @@ type CanvasPointerEvent = ReactPointerEvent<HTMLCanvasElement>;
 type Endpoint = "start" | "end";
 type RoiCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 
+function getCanvasDisplayMetrics(canvas: HTMLCanvasElement) {
+    const rect = canvas.getBoundingClientRect();
+    const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+    const width = canvas.width * scale;
+    const height = canvas.height * scale;
+    return {
+        rect,
+        scale,
+        offsetX: (rect.width - width) / 2,
+        offsetY: (rect.height - height) / 2,
+    };
+}
+
 
 function roiCorners(roi: RoiConfig): { corner: RoiCorner; x: number; y: number }[] {
     return [
@@ -22,20 +35,20 @@ function roiCorners(roi: RoiConfig): { corner: RoiCorner; x: number; y: number }
 }
 
 function findNearbyRoiCorner(event: CanvasPointerEvent, canvas: HTMLCanvasElement, roi: RoiConfig) {
-    const rect = canvas.getBoundingClientRect();
+    const { rect, scale, offsetX, offsetY } = getCanvasDisplayMetrics(canvas);
     return roiCorners(roi).find(({ x, y }) => Math.hypot(
-        event.clientX - rect.left - x * rect.width / canvas.width,
-        event.clientY - rect.top - y * rect.height / canvas.height,
+        event.clientX - rect.left - offsetX - x * scale,
+        event.clientY - rect.top - offsetY - y * scale,
     ) <= ENDPOINT_RADIUS)?.corner ?? null;
 }
 
 function drawRoiCorners(context: CanvasRenderingContext2D, canvas: HTMLCanvasElement, roi: RoiConfig) {
-    const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
+    const { scale } = getCanvasDisplayMetrics(canvas);
+    if (!scale) return;
     for (const { x, y } of roiCorners(roi)) {
         context.beginPath();
-        context.ellipse(x, y, ENDPOINT_RADIUS * canvas.width / rect.width,
-            ENDPOINT_RADIUS * canvas.height / rect.height, 0, 0, 2 * Math.PI);
+        const radius = ENDPOINT_RADIUS / scale;
+        context.ellipse(x, y, radius, radius, 0, 0, 2 * Math.PI);
         context.fillStyle = 'cyan';
         context.fill();
         context.strokeStyle = 'white';
@@ -89,16 +102,16 @@ function drawRoi(context: CanvasRenderingContext2D, config: RoiConfig) {
 }
 
 function drawEndpointCircle(context: CanvasRenderingContext2D, canvas: HTMLCanvasElement, config: LineConfig, endpoint: Endpoint) {
-  const rect = canvas.getBoundingClientRect();
+  const { scale } = getCanvasDisplayMetrics(canvas);
+  if (!scale) return;
   const x = endpoint === 'start' ? config.line_start_x : config.line_end_x;
   const y = endpoint === 'start' ? config.line_start_y : config.line_end_y;
 
-  // Die Ellipse gleicht die CSS-Skalierung aus und erscheint als 10-Pixel-Kreis.
-  const radiusX = ENDPOINT_RADIUS * canvas.width / rect.width;
-  const radiusY = ENDPOINT_RADIUS * canvas.height / rect.height;
+  // Bleibt bei object-contain und unterschiedlichen Frame-Seitenverhältnissen rund.
+  const radius = ENDPOINT_RADIUS / scale;
 
   context.beginPath();
-  context.ellipse(x, y, radiusX, radiusY, 0, 0, 2 * Math.PI);
+  context.ellipse(x, y, radius, radius, 0, 0, 2 * Math.PI);
   context.fillStyle = 'green';
   context.fill();
   context.strokeStyle = 'white';
@@ -118,26 +131,25 @@ function drawEndpointCircle(context: CanvasRenderingContext2D, canvas: HTMLCanva
 // }
 
 function getCanvasPosition(event: CanvasPointerEvent, canvas: HTMLCanvasElement) {
-  const rect = canvas.getBoundingClientRect();
+  const { rect, scale, offsetX, offsetY } = getCanvasDisplayMetrics(canvas);
   return {
-    x: (event.clientX - rect.left) * canvas.width / rect.width,
-    y: (event.clientY - rect.top) * canvas.height / rect.height,
+    x: (event.clientX - rect.left - offsetX) / scale,
+    y: (event.clientY - rect.top - offsetY) / scale,
   };
 }
 
 function findNearbyEndpoint(event: CanvasPointerEvent, canvas: HTMLCanvasElement, config: LineConfig) {
-  const rect = canvas.getBoundingClientRect();
-  const scaleX = rect.width / canvas.width;
-  const scaleY = rect.height / canvas.height;
-  const mouseX = event.clientX - rect.left;
-  const mouseY = event.clientY - rect.top;
+  const { rect, scale, offsetX, offsetY } = getCanvasDisplayMetrics(canvas);
+  if (!scale) return null;
+  const mouseX = event.clientX - rect.left - offsetX;
+  const mouseY = event.clientY - rect.top - offsetY;
   const startDistance = Math.hypot(
-    mouseX - config.line_start_x * scaleX,
-    mouseY - config.line_start_y * scaleY,
+    mouseX - config.line_start_x * scale,
+    mouseY - config.line_start_y * scale,
   );
   const endDistance = Math.hypot(
-    mouseX - config.line_end_x * scaleX,
-    mouseY - config.line_end_y * scaleY,
+    mouseX - config.line_end_x * scale,
+    mouseY - config.line_end_y * scale,
   );
 
   if (startDistance <= ENDPOINT_RADIUS) return 'start';
@@ -246,6 +258,7 @@ export default function FrameCanvas(props: FrameCanvasProps) {
 
         const corner = props.visibility.roi
             ? findNearbyRoiCorner(event, canvas, props.config.roi) : null;
+
         if (corner) {
             draggedRoiCornerRef.current = corner;
             draggedPointRef.current = null;

@@ -3,27 +3,40 @@ import { useEffect, useState } from "react";
 import ViewNav from "./Viewnav";
 import Button from "./Button";
 import FrameCanvas from "./Canvas";
-import type { LineConfig, RoiConfig, StreamConfig, VideoConfig } from "./types/video";
+import type { Settings, GenericModel } from './types/video';
 
 type ConfigurationOptions = "detection" | "video" | "recording" | "logging";
 
+interface DetectionConfProps {
+    onSaveModel: () => void;
+    config: Settings;
+    onChange: (config: Settings) => void;
+    saving: boolean;
+}
+
 interface VideoConfProps {
-    config: VideoConfig;
-    onChange: (config: VideoConfig) => void;
+    config: Settings;
+    onChange: (config: Settings) => void;
     onSaveTrigger: () => void;
     onSaveRoi: () => void;
     onSaveStream: () => void;
     saving: boolean;
 }
 
+function TopicHeader({ content }: { content : string }){
+    return (
+            <section className="flex">
+                <h2 className="flex-none font-bold text-xl">{content}</h2>
+                <hr className="flex-1 bg-slate-600 my-auto mx-3" />
+            </section>
+    )
+}
+
 function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, saving }: VideoConfProps) {
     return (
         <div className="mb-5 flex">
             <div className="flex-auto">
-                <section className="flex">
-                    <h2 className="flex-none font-bold text-xl">Videostream ändern</h2>
-                    <hr className="flex-1 bg-slate-600 my-auto mx-3"></hr>
-                </section>
+                <TopicHeader content="Videostream ändern" />
                 <section className="flex ml-5">
                     <label htmlFor="stream_source" className="flex-none m-2">Videoquelle einstellen</label>
                     <input
@@ -102,14 +115,11 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
                 <section className="flex justify-center">
                     <button onClick={onSaveStream} disabled={saving} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
                 </section>
-                <section className="flex">
-                    <h2 className="flex-none font-bold text-xl">Trigger bearbeiten</h2>
-                    <hr className="flex-1 bg-slate-600 my-auto mx-3"></hr>
-                </section>
+                <TopicHeader content="Trigger bearbeiten"/>
                 <section className="flex ml-5">
                     <p className="flex-none m-2">Trigger wählen</p>
                     <select
-                        value={config.line.mechanism}
+                        value={config.trigger.mechanism}
                         disabled={saving}
                         onChange={event => {
                             const mechanism = Number(event.currentTarget.value);
@@ -117,7 +127,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
 
                             onChange({
                                 ...config,
-                                line: { ...config.line, mechanism },
+                                trigger: { ...config.trigger, mechanism },
                             });
                         }}
                     >
@@ -129,7 +139,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
                     <label htmlFor="threshold" className="flex-none m-2">Trigger threshold speichern</label>
                     <input
                         type="number"
-                        value={config.line.threshold}
+                        value={config.trigger.threshold}
                         min="1"
                         step="1"
                         id="threshold"
@@ -140,7 +150,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
 
                             onChange({
                                 ...config,
-                                line: { ...config.line, threshold },
+                                trigger: { ...config.trigger, threshold },
                             });
                         }}
                     />
@@ -148,10 +158,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
                 <section className="flex justify-center">
                     <button onClick={onSaveTrigger} disabled={saving} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
                 </section>
-                <section className="flex">
-                    <h2 className="flex-none font-bold text-xl">Roi bearbeiten</h2>
-                    <hr className="flex-1 bg-slate-600 my-auto mx-3"></hr>
-                </section>
+                <TopicHeader content="Roi bearbeiten"/>
                 <section className="flex ml-5">
                     <p className="flex-none m-2">Roi speichern</p>
                     <button onClick={onSaveRoi} disabled={saving} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
@@ -169,9 +176,74 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
     );
 }
 
+function DetectionConf({config, onChange, onSaveModel, saving}: DetectionConfProps) {
+    const [models, setModels] = useState<GenericModel[] | null>(null)
+
+    useEffect(() => {
+        const getModels = async () => {
+            try {
+                const response = await fetch('/api/settings/model');
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const result = await response.json();
+                setModels(result);
+            }
+            catch(error) {
+                console.error('Erkennungs Models konnten nicht geladen werden');
+            }
+        }
+        getModels()
+    }, []);
+
+    const currentModel = models?.find(
+        model => model.id === config.current_model.id
+    )
+
+    return (
+        <div className="mb-5">
+            <TopicHeader content="Erkennungsmodel einstellen" />
+            <section className="flex ml-5">
+                <p className="flex-none m-2">Model wählen</p>
+                <select
+                    value={currentModel ? String(currentModel.id) : ""}
+                    disabled={saving || !models?.length}
+                    onChange={event => {
+                        const model = models?.find(
+                            item => String(item.id) === event.currentTarget.value
+                        );
+                        if (!model) return;
+
+                        onChange({
+                            ...config,
+                            current_model: model,
+                        });
+                    }}
+                >
+                    {!currentModel && (
+                        <option value="" disabled>
+                            {!models?.length
+                                ? "Keine Modelle verfügbar"
+                                : "Aktuelles Modell nicht verfügbar"}
+                        </option>
+                    )}
+
+                    {models?.map(model => (
+                        <option key={model.id} value={String(model.id)}>
+                            {model.name}
+                        </option>
+                    ))}
+                </select>
+            </section>
+            <section className="flex ml-5">
+                <p className="flex-none m-2">Roi speichern</p>
+                <button onClick={onSaveModel} disabled={saving || !currentModel} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
+            </section>
+        </div>
+    )
+}
+
 export default function ConfigurationView() {
     const [option, setOption] = useState<ConfigurationOptions>("detection");
-    const [videoConfig, setVideoConfig] = useState<VideoConfig | null>(null);
+    const [settings, setSettings] = useState<Settings | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [saveMessage, setSaveMessage] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
@@ -182,9 +254,9 @@ export default function ConfigurationView() {
             try {
                 const response = await fetch('/api/settings', { signal: controller.signal });
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                const result: { trigger: LineConfig; roi: RoiConfig; stream: StreamConfig } = await response.json();
+                const result = await response.json();
                 if (!controller.signal.aborted) {
-                    setVideoConfig({ line: result.trigger, roiRect: result.roi, stream: result.stream });
+                    setSettings(result);
                 }
             } catch (error) {
                 if (!controller.signal.aborted) {
@@ -197,30 +269,49 @@ export default function ConfigurationView() {
         return () => controller.abort();
     }, []);
 
-    const saveConfig = async (target: "line" | "roiRect" | "stream") => {
-        if (!videoConfig || saving) return;
-        const { line, roiRect, stream } = videoConfig;
-        if (target === "roiRect" && (
-            roiRect.roi_right_down_x <= roiRect.roi_left_up_x ||
-            roiRect.roi_right_down_y <= roiRect.roi_left_up_y
+    const saveModel = async () => {
+        if (!settings || saving) return;
+        setSaving(true);
+        setSaveMessage(null);
+        try {
+            const response = await fetch(
+                `/api/settings/model/current/${settings.current_model.id}`,
+                { method: 'POST' },
+            );
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            setSaveMessage('Erkennungsmodell gespeichert.');
+        } catch (error) {
+            console.error('Erkennungsmodell konnte nicht gespeichert werden', error);
+            setSaveMessage('Speichern fehlgeschlagen. Bitte erneut versuchen.');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const saveConfig = async (target: "trigger" | "roi" | "stream") => {
+        if (!settings || saving) return;
+        const { trigger, roi, stream } = settings;
+        if (target === "roi" && (
+            roi.roi_right_down_x <= roi.roi_left_up_x ||
+            roi.roi_right_down_y <= roi.roi_left_up_y
         )) {
             setSaveMessage('Die rechte untere ROI-Ecke muss rechts unterhalb der linken oberen Ecke liegen.');
             return;
         }
-        const body = target === "line" ? {
-            id: line.id,
-            line_start_x: line.line_start_x,
-            line_start_y: line.line_start_y,
-            line_end_x: line.line_end_x,
-            line_end_y: line.line_end_y,
-            threshold: line.threshold,
-            mechanism: line.mechanism,
-        } : target === "roiRect" ? {
-            id: roiRect.id,
-            roi_left_up_x: roiRect.roi_left_up_x,
-            roi_left_up_y: roiRect.roi_left_up_y,
-            roi_right_down_x: roiRect.roi_right_down_x,
-            roi_right_down_y: roiRect.roi_right_down_y,
+        const body = target === "trigger" ? {
+            id: trigger.id,
+            line_start_x: trigger.line_start_x,
+            line_start_y: trigger.line_start_y,
+            line_end_x: trigger.line_end_x,
+            line_end_y: trigger.line_end_y,
+            threshold: trigger.threshold,
+            mechanism: trigger.mechanism,
+        } : target === "roi" ? {
+            id: roi.id,
+            roi_left_up_x: roi.roi_left_up_x,
+            roi_left_up_y: roi.roi_left_up_y,
+            roi_right_down_x: roi.roi_right_down_x,
+            roi_right_down_y: roi.roi_right_down_y,
         } : {
             id: stream.id,
             source: stream.source,
@@ -232,7 +323,7 @@ export default function ConfigurationView() {
         setSaveMessage(null);
         try {
             const response = await fetch(
-                target === "line" ? '/api/settings/triggerline' : target === "roiRect" ? '/api/settings/roi' : '/api/settings/stream',
+                target === "trigger" ? '/api/settings/triggerline' : target === "roi" ? '/api/settings/roi' : '/api/settings/stream',
                 {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
@@ -240,7 +331,7 @@ export default function ConfigurationView() {
                 },
             );
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            setSaveMessage(target === "line" ? 'Triggerlinie gespeichert.' : target === "roiRect" ? 'ROI gespeichert.' : 'Stream gespeichert.');
+            setSaveMessage(target === "trigger" ? 'Triggerlinie gespeichert.' : target === "roi" ? 'ROI gespeichert.' : 'Stream gespeichert.');
         } catch (error) {
             console.error('Einstellungen konnten nicht gespeichert werden', error);
             setSaveMessage('Speichern fehlgeschlagen. Bitte erneut versuchen.');
@@ -258,17 +349,30 @@ export default function ConfigurationView() {
                 { id: "logging", content: <Button onClick={() => setOption("logging")}>Logging</Button> },
             ]} />
             <div className="m-3">
-                {option === "detection" && <p>Erkennung/ Tracking</p>}
+                {option === "detection" && (
+                    loadError ? <p role="alert">{loadError}</p> : settings ? (
+                        <>
+                            <DetectionConf 
+                                onSaveModel={saveModel}
+                                config={settings}
+                                onChange={setSettings}
+                                saving={saving}
+                            />
+                            {saveMessage && <p role="status">{saveMessage}</p>}
+                        </>
+                    ) : <p>Einstellungen werden geladen …</p>
+
+                )}
                 {option === "recording" && <p>recording</p>}
                 {option === "logging" && <p>logging</p>}
                 {option === "video" && (
-                    loadError ? <p role="alert">{loadError}</p> : videoConfig ? (
+                    loadError ? <p role="alert">{loadError}</p> : settings ? (
                         <>
                             <VideoConf
-                                config={videoConfig}
-                                onChange={setVideoConfig}
-                                onSaveTrigger={() => saveConfig("line")}
-                                onSaveRoi={() => saveConfig("roiRect")}
+                                config={settings}
+                                onChange={setSettings}
+                                onSaveTrigger={() => saveConfig("trigger")}
+                                onSaveRoi={() => saveConfig("roi")}
                                 onSaveStream={() => saveConfig("stream")}
                                 saving={saving}
                             />

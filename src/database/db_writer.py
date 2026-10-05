@@ -8,9 +8,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .schema import initialize_schema, TABLES
+from data_struct import GenericModel, LineConfig, Roi, RoiConfig, Stream, TriggerLine
 
 
-LOGGER = logging.getLogger("database-writer")
+LOGGER = logging.getLogger("database")
 Operation = Callable[[sqlite3.Connection], Any]
 Command = tuple[Operation | None, Future | None]
 
@@ -51,7 +52,8 @@ class EventWriter:
                     break
                 try:
                     with connection:
-                        future.set_result(operation(connection))
+                        result = operation(connection)
+                    future.set_result(result)
                 except Exception as error:
                     future.set_exception(error)
                     LOGGER.exception("Event konnte nicht gespeichert werden")
@@ -80,7 +82,7 @@ class EventWriter:
             initialize_schema(connection)
         return self._execute(operation)
 
-    def save_stream_config(self, config: dict[str, Any]) -> dict[str, Any]:
+    def save_stream_config(self, config: Stream) -> Stream:
         def operation(connection):
             try:
                 row = connection.execute(
@@ -93,15 +95,22 @@ class EventWriter:
                         WHERE id == 1
                         RETURNING id, stream_source AS source, width, height, fps
                     """,
-                    (config["source"], config["height"], config["width"], config["fps"])
+                    (config.source, config.height, config.width, config.fps)
                 ).fetchone()
                 LOGGER.info("Neu Stream Konfiguration gespeichert")
-                return dict(row)
-            except:
+                return Stream(
+                    id=row["id"],
+                    source=row["source"],
+                    fps=row["fps"] if row["fps"] is not None else None,
+                    width=row["width"],
+                    height=row["height"],
+                )
+            except Exception:
                 LOGGER.exception("Stream Konfiguration konnte nicht gespeichert werden")
+                raise
         return self._execute(operation)
 
-    def save_triggerline(self, config: dict[str, int]) -> dict[str, int]:
+    def save_triggerline(self, config: LineConfig) -> TriggerLine:
         def operation(connection):
             try:
                 row = connection.execute(
@@ -113,15 +122,24 @@ class EventWriter:
                             line_end_y=?,
                             threshold=?,
                             mechanism=?
-                        WHERE id == (SELECT trigger_line FROM settings)
+                        WHERE id == (SELECT trigger_line FROM settings WHERE id=1)
                         RETURNING *
                     """,
-                    (config["line_start_x"], config["line_start_y"], config["line_end_x"], config["line_end_y"], config["threshold"], config["mechanism"])
+                    (config.line_start_x, config.line_start_y, config.line_end_x, config.line_end_y, config.threshold, config.mechanism)
                 ).fetchone()
                 LOGGER.info("Neue Triggerlinie bei Start (%s, %s) Ende (%s, %s)", row["line_start_x"], row["line_start_y"], row["line_end_x"], row["line_end_y"])
-                return dict(row)
-            except:
+                return TriggerLine(
+                    id=row["id"],
+                    line_start_x=row["line_start_x"],
+                    line_start_y=row["line_start_y"],
+                    line_end_x=row["line_end_x"],
+                    line_end_y=row["line_end_y"],
+                    threshold=row["threshold"],
+                    mechanism=row["mechanism"],
+            )
+            except Exception:
                 LOGGER.exception("TriggerLinie konnte nicht gespeichert werden")
+                raise
         return self._execute(operation)
 
     def set_trigger_show(self, active: int) -> None:
@@ -144,7 +162,7 @@ class EventWriter:
             )
         return self._execute(operation)
 
-    def save_roi(self, config: dict[str, int]) -> dict[str, int]:
+    def save_roi(self, config: RoiConfig) -> Roi:
         def operation(connection):
             try:
                 row = connection.execute(
@@ -153,18 +171,26 @@ class EventWriter:
                             roi_left_up_y=?,
                             roi_right_down_x=?,
                             roi_right_down_y=?
-                        WHERE id == (SELECT roi FROM settings)
+                        WHERE id == (SELECT roi FROM settings WHERE id=1)
                         RETURNING *
                     """,
-                    (config["roi_left_up_x"], config["roi_left_up_y"], config["roi_right_down_x"], config["roi_right_down_y"])
+                    (config.roi_left_up_x, config.roi_left_up_y, config.roi_right_down_x, config.roi_right_down_y)
                 ).fetchone()
-                LOGGER.info("Neue Region of Interest bei Start (%s, %s) Ende (%s, %s)", config["roi_left_up_x"], config["roi_left_up_y"], config["roi_right_down_x"], config["roi_right_down_y"])
-                return dict(row)
-            except:
+                LOGGER.info("Neue Region of Interest bei Start (%s, %s) Ende (%s, %s)", config.roi_left_up_x, config.roi_left_up_y, config.roi_right_down_x, config.roi_right_down_y)
+                return Roi(
+                    id=row["id"],
+                    roi_left_up_x=row["roi_left_up_x"],
+                    roi_left_up_y=row["roi_left_up_y"],
+                    roi_right_down_x=row["roi_right_down_x"],
+                    roi_right_down_y=row["roi_right_down_y"],
+
+                )
+            except Exception:
                 LOGGER.exception("Region of Interest konnten nicht gespeichert werden")
+                raise
         return self._execute(operation)
 
-    def set_model(self, model_id: int) -> dict[str, Any]:
+    def set_model(self, model_id: int) -> GenericModel:
         def operation(connection):
             row = connection.execute(
                 "SELECT id, name, path FROM model WHERE id = ?",
@@ -181,10 +207,14 @@ class EventWriter:
                 """,
                 (model_id,)
             )
-            return dict(row)
+            return GenericModel(
+                id=row["id"],
+                name=row["name"],
+                path=row["path"],
+            )
         return self._execute(operation)
 
-    def set_tracker(self, tracker_id: int) -> int:
+    def set_tracker(self, tracker_id: int) -> GenericModel:
         def operation(connection):
             row = connection.execute(
                 "SELECT id, name, path FROM tracker WHERE id = ?",
@@ -201,19 +231,22 @@ class EventWriter:
                 """,
                 (tracker_id,)
             )
-            return dict(row)
+            return GenericModel(
+                id=row["id"],
+                name=row["name"],
+                path=row["path"],
+            )
         return self._execute(operation)
 
-    def set_loglevel(self, loglevel: int) -> int:
+    def set_loglevel(self, loglevel: int) -> None:
         def operation(connection):
             connection.execute(
                 """UPDATE settings
                     SET loglevel=?
                     WHERE id=1
                 """,
-                (loglevel)
+                (loglevel,)
             )
-            return loglevel
         return self._execute(operation)
 
     def set_recording_setting(self, activate: int) -> int:
@@ -229,7 +262,7 @@ class EventWriter:
         return self._execute(operation)
 
     def record_vehicle(self, session_id: str, track_id: int, vehicle_class: str,
-                       confidence: float | None = None, detected_at: str | None = None) -> int:
+                       confidence: float, detected_at: str | None = None) -> int:
         timestamp = detected_at or utc_now()
 
         def operation(connection):
@@ -250,11 +283,14 @@ class EventWriter:
 
     def record_photo(self, photo_path: str, date: str) -> int:
         def operation(connection):
-            row = connection.execute(
-                "INSERT INTO photo(path, date) VALUES (?, ?)",
+            connection.execute(
+                "INSERT INTO photo(path, date) VALUES (?, ?) ON CONFLICT(path) DO NOTHING",
                 (photo_path, date,),
-            ).lastrowid
-            return int(row)
+            )
+            row = connection.execute(
+                "SELECT id FROM photo WHERE path=?", (photo_path,)
+            ).fetchone()
+            return int(row["id"])
         return self._execute(operation)
 
     def link_vehicle_to_photo(self, photo_id: int, vehicle_event_id: int) -> None:

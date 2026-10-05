@@ -1,7 +1,9 @@
 from math import sqrt
 from typing import Any, Callable
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
+from uuid import uuid4
+from data_struct import VehicleEvent, VehiclePhoto
 from pathlib import Path
 from enum import Enum
 from abc import abstractmethod
@@ -10,8 +12,8 @@ import cv2
 from ultralytics.solutions.solutions import SolutionResults, BaseSolution
 from ultralytics.utils.plotting import colors
 
-from custom_types import Point, Line
-from extended_solutions import ExtendedSolutionAnnotator
+from .custom_types import Point, Line
+from .extended_solutions import ExtendedSolutionAnnotator
 
 LOGGER = logging.getLogger("image-processing")
 
@@ -191,28 +193,53 @@ class VehicleCounter(BaseSolution):
                  recording_enable: bool = True,
                  threshold: int = 20,
                  mechanism: TriggerMechanism = TriggerMechanism.ORIENTATION,
-                 on_vehicle_save: Callable[[int, str, float], int | None] | None = None,
-                 on_vehicle_link: Callable[[int, int], int | None] | None = None,
-                 on_vehicle_record: Callable[[str, str], int | None] | None = None,
+                 on_vehicle_event: Callable[[VehicleEvent], None] | None = None,
+                 session_id: str | None = None,
                  **kwargs: Any
                  ) -> None:
         super().__init__(**kwargs)
         self.trigger_line = trigger_line
         self.recording_dir = recording_dir
         self.recording_enabled = recording_enable
-        self.on_vehicle_link = on_vehicle_link
-        self.on_vehicle_save = on_vehicle_save
-        self.on_vehicle_record = on_vehicle_record
+        self.on_vehicle_event = on_vehicle_event
+        self.session_id = session_id or str(uuid4())
+        self._pending_events: dict[int, VehicleEvent] = {}
         self.trigger_threshold = threshold
 
         self.vehicle_trigger = TriggerContext(self._set_trigger_mechanism(mechanism))
         self.obj_tracker: dict[int, Any] = {}
 
-    def set_trigger_line(self, trigger_line: Line, threshold: int, mechanism: TriggerMechanism) -> None:
-        self.trigger_line = trigger_line
-        self.trigger_threshold = threshold
-        self.vehicle_trigger.triggerline = self._set_trigger_mechanism(mechanism)
-        LOGGER.info("Änderung in Trigger gespeichert")
+    def _queue_vehicle_event(self, track_id: int, vehicle_class: str, confidence: float, frame) -> None:
+        if self.on_vehicle_event is None:
+            return
+        now = datetime.now(timezone.utc)
+        detected_at = now.isoformat()
+        photo = None
+        if self.recording_enabled:
+            try:
+                directory = Path(self.recording_dir)
+                directory.mkdir(parents=True, exist_ok=True)
+                filename = directory / f"{now:%Y-%m-%d_%H-%M-%S_%f}_{track_id}_{uuid4().hex}.png"
+                if cv2.imwrite(str(filename), frame):
+                    photo = VehiclePhoto(id=0, path=str(filename), date=detected_at)
+                else:
+                    LOGGER.error("Fahrzeugbild konnte nicht gespeichert werden")
+            except (OSError, cv2.error):
+                LOGGER.exception("Fahrzeugbild konnte nicht gespeichert werden")
+        # IDs are assigned by ProcessService/DBMapper, not by the counter.
+        self._pending_events[track_id] = VehicleEvent(
+            id=0, detected_at=detected_at, session_id=self.session_id,
+            track_id=track_id, vehicle_class=vehicle_class, confidence=confidence, photo=photo,
+        )
+
+    def _save_pending_events(self) -> None:
+        for track_id, event in list(self._pending_events.items()):
+            try:
+                self.on_vehicle_event(event)
+            except Exception:
+                LOGGER.exception("Fahrzeugereignis konnte nicht gespeichert werden; erneuter Versuch beim nächsten Frame")
+            else:
+                del self._pending_events[track_id]
 
     def _set_trigger_mechanism(self, mechanism: TriggerMechanism) -> TriggerLine:
         if mechanism is TriggerMechanism.AREA:
@@ -222,28 +249,12 @@ class VehicleCounter(BaseSolution):
         else:
             LOGGER.error("Trigger konnte nicht getauscht werden, unbekannter Trigger")
 
-    def set_recording_state(self, enabled: bool | None = None) -> bool:
-        new_state = not self.recording_enabled if enabled is None else enabled
-        self.recording_enabled = new_state
-        if self.recording_enabled:
-            LOGGER.info("Fahrzeugaufnahme aktiviert")
-        else:
-            LOGGER.info("Fahrzeugaufnahme deaktiviert")
-        return self.recording_enabled
-
     def forget_tracks(self, track_ids):
         super().forget_tracks(track_ids)
         for track_id in  track_ids:
             LOGGER.info("Entferne track %s", track_id)
             self.obj_tracker.pop(int(track_id), None)
 
-    def set_trigger_mechanism(self, mechanism: TriggerMechanism) -> None:
-        if mechanism is TriggerMechanism.AREA:
-            self.vehicle_trigger.triggerline = TriggerArea(self.trigger_line, self.trigger_threshold)
-        elif mechanism is TriggerMechanism.ORIENTATION:
-            self.vehicle_trigger.triggerline = TriggerOriantation(self.trigger_line)
-        else:
-            LOGGER.error("Trigger konnte nicht getauscht werden, unbekannter Trigger")
 
     def process(self, im0, *, original_frame=None, roi_offset: tuple[int, int] = (0, 0)) -> SolutionResults:
         """ Process a video frame and check if the object crosses the triggerline.
@@ -292,31 +303,13 @@ class VehicleCounter(BaseSolution):
                     "line_point": self.vehicle_trigger.triggerline.get_point_on_line(centroid),
                     "counter": False,
                 }
+                self.vehicle_trigger.check_position(centroid, self.obj_tracker[track_id])
             else:
                 pre_counter = self.obj_tracker[track_id]["counter"]
                 self.vehicle_trigger.check_position(centroid, self.obj_tracker[track_id])
 
                 if self.obj_tracker[track_id]["counter"] and pre_counter is False:
-                    if self.on_vehicle_save:
-                        event_vehicle_id = self.on_vehicle_save(track_id, self.names[int(clss)], float(conf))
-                        if event_vehicle_id is None:
-                            LOGGER.error("Fehler beim speichern von Fahrzeug %s", track_id)
-                            continue
-                        LOGGER.info("Fahrzeug %s gezählt", track_id)
-                            
-                        if self.recording_enabled:
-                            date = f"{datetime.now():%Y-%m-%d_%H-%M-%S_%f}"
-                            filename = Path(self.recording_dir) / (f"{date}_{track_id}.png")
-                            if cv2.imwrite(str(filename), im0):
-                                LOGGER.info("Fahrzeug aufgenommen: %s", filename)
-                                if self.on_vehicle_record:
-                                    event_photo_id = self.on_vehicle_record(str(filename), date)
-                                    if event_photo_id is None:
-                                        LOGGER.error("Fehler beim anlegen des speicherpfades in Datenbank %s", filename)
-                                    elif self.on_vehicle_link:
-                                        self.on_vehicle_link(event_photo_id, event_vehicle_id)
-                            else:
-                                LOGGER.error("Felhler Bild konnte nicht gespeichert werden unter: %s", filename)
+                    self._queue_vehicle_event(int(track_id), self.names[int(clss)], float(conf), im0)
 
             distance.append(self.obj_tracker[track_id]["distance"])
             annotator.box_label(
@@ -326,6 +319,7 @@ class VehicleCounter(BaseSolution):
             )
             annotator.plot_distance_and_line(self.obj_tracker[track_id]["distance"], centroid, self.obj_tracker[track_id]["line_point"])
 
+        self._save_pending_events()
         plot_im = annotator.result()
 
         return SolutionResults(

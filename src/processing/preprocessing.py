@@ -2,7 +2,7 @@ import cv2
 from math import sqrt
 from ultralytics import YOLO
 
-from custom_types import Rectangle
+from .custom_types import Rectangle
 
 class FrameProcessing:
     def __init__(self, imgsz: tuple[int, int], roi: Rectangle):

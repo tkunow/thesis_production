@@ -4,7 +4,7 @@ from typing import Any
 import cv2
 from ultralytics.solutions.solutions import SolutionResults, SolutionAnnotator
 
-from custom_types import Point, Line
+from .custom_types import Point, Line
 
 
 class ExtendedSolutionResults(SolutionResults):

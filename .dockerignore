@@ -7,4 +7,9 @@ tracker/build
 venv
 tracker/.git
 tracker/node_modules
-image_processing/__pycache__
+src/processing/export
+storage
+photo
+log
+backup
+tests

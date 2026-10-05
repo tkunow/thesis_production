@@ -1,0 +1,115 @@
+'uml mittels PlantUML'
+
+@startuml
+title Komponenten des Trackers
+skinparam classAttributeIconSize 0
+
+package "Gemeinsame Verträge" {
+    interface TrackerGateway {
+        + get_settings() : Settings
+        + update_roi(config : RoiConfig) : Roi
+        + change_model(model_id : int) : GenericModel
+        + get_vehicle_count() : VehicleCount
+        + get_vehicles(limit : int, offset : int) : List<VehicleEvent>
+        + next_frame(sequence : int) : FramePacket
+    }
+
+    interface ProcessingControl {
+        + apply_settings(settings : ProcessingSettings) : void
+        + get_status() : ProcessingStatus
+        + start() : void
+        + stop() : void
+    }
+
+    interface ProcessingEvents {
+        + on_vehicle_detected(event : DetectedVehicle) : int
+        + on_frame(frame : bytes) : void
+    }
+
+    interface DBSharedGateway {
+        + get_settings() : Settings
+    }
+
+    interface DBFrontendGateway {
+        + get_vehicle_count() : VehicleCount
+        + get_vehicle_events(limit : int, offset : int) : List<VehicleEvent>
+        + set_roi(config : RoiConfig) : Roi
+        + set_model(model_id : int) : GenericModel
+    }
+
+    interface DBProcessingGateway {
+        + save_vehicle_event(...) : int
+    }
+
+    DBSharedGateway <|-- DBFrontendGateway
+    DBSharedGateway <|-- DBProcessingGateway
+}
+
+package "Controller" {
+    class TrackerService {
+        - database : DBFrontendGateway
+        - processing : ProcessingControl
+        - frames : FrameStore
+        - settings_lock : Lock
+    }
+
+    class ProcessService {
+        - database : DBProcessingGateway
+        - frames : FrameStore
+    }
+
+    class FrameStore {
+        + publish(frame : bytes) : void
+        + next_frame(sequence : int) : FramePacket
+    }
+
+    TrackerService ..|> TrackerGateway
+    ProcessService ..|> ProcessingEvents
+
+    TrackerService --> DBFrontendGateway
+    TrackerService --> ProcessingControl
+    TrackerService --> FrameStore
+
+    ProcessService --> DBProcessingGateway
+    ProcessService --> FrameStore
+}
+
+package "Frame Processing" {
+    class StreamView {
+        - events : ProcessingEvents
+        - settings : ProcessingSettings
+    }
+
+    StreamView ..|> ProcessingControl
+    StreamView --> ProcessingEvents : meldet Ereignisse
+}
+
+package "Database" {
+    class DBMapper
+    class EventReader
+    class EventWriter
+
+    DBMapper ..|> DBFrontendGateway
+    DBMapper ..|> DBProcessingGateway
+    DBMapper *-- EventReader
+    DBMapper *-- EventWriter
+}
+
+package "Endpoint" {
+    class RestEndpoints
+    class FrameWebSocket
+
+    RestEndpoints --> TrackerGateway
+    FrameWebSocket --> TrackerGateway
+}
+
+note right of FrameStore
+    publish ist threadsicher.
+    next_frame wartet asynchron.
+    Beide Services verwenden
+    denselben FrameStore.
+end note
+
+@enduml
+
+

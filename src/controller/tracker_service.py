@@ -1,8 +1,10 @@
 from threading import RLock
 from typing import Any, Callable, TypeVar
+import asyncio
 
 from controller.controller_gateway import TrackerGateway
 from controller.frame_store import FrameStore
+from controller.log_handler import LogStreamHandler
 from processing.processing_controller import ProcessingController
 from database.db_gateway import DBFrontendGateway
 from data_struct import GenericItem, GenericModel, Roi, RoiConfig, Settings, Stream, TriggerLine, VehicleCount, VehicleEvent
@@ -11,10 +13,17 @@ Result = TypeVar("Result")
 
 
 class TrackerService(TrackerGateway):
-    def __init__(self, database: DBFrontendGateway, process_controller: ProcessingController, frame_store: FrameStore) -> None:
+    def __init__(
+            self,
+            database: DBFrontendGateway,
+            process_controller: ProcessingController,
+            frame_store: FrameStore,
+            log_handler: LogStreamHandler
+    ) -> None:
         self._database = database
         self._process_controller = process_controller
-        self.frame_store = frame_store
+        self._frame_store = frame_store
+        self._log_handler = log_handler
         self._settings_lock = RLock()
 
     def _update_settings(self, save: Callable[[], Result], restore: Callable[[], Any], previous: Settings) -> Result:
@@ -125,7 +134,7 @@ class TrackerService(TrackerGateway):
                 previous,
             )
 
-    def get_tracking_fps(self) -> float:
+    def get_tracking_fps(self) -> float | None:
         return self._process_controller.get_tracking_fps()
 
     def reset(self) -> None:
@@ -148,15 +157,14 @@ class TrackerService(TrackerGateway):
                 lambda: self._database.set_recording_setting(int(previous.recording)),
                 previous,
             )
+    def subscribe_to_log(self) -> tuple[asyncio.Queue, list[dict]]:
+        return self._log_handler.subscribe()
 
-    def subscribe_to_log(self) -> tuple[Any] | list[Any]:
-        pass
-
-    def unsubscribe_to_log(self, queue) -> None:
-        pass
+    def unsubscribe_from_log(self, queue: asyncio.Queue) -> None:
+        self._log_handler.unsubscribe(queue)
 
     async def next_frame(self, sequence: int) -> tuple[bytes, int]:
-        return await self.frame_store.next_frame(sequence)
+        return await self._frame_store.next_frame(sequence)
 
     def get_updated_frame(self) -> float | None:
-        return self.frame_store.updated_at
+        return self._frame_store.updated_at

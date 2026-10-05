@@ -191,7 +191,21 @@ async def recording(gateway: Gateway):
 @router.websocket('/ws/log')
 async def log_websocket(websocket: WebSocket):
     await websocket.accept()
-    await websocket.close(code=1013, reason='Log-Abonnement ist noch nicht implementiert')
+    gateway: Gateway | None = websocket.app.state.gateway
+    if gateway is None:
+        await websocket.close(code=1013, reason='Log-Abonnement ist noch nicht implementiert')
+        return
+    
+    queue, history = gateway.subscribe_to_log()
+    try:
+        for entry in history:
+            await websocket.send_json(entry)
+        while True:
+            await websocket.send_json(await queue.get())
+    except WebSocketDisconnect:
+        pass
+    finally:
+        gateway.unsubscribe_from_log(queue)
 
 
 @router.websocket('/ws/frames')

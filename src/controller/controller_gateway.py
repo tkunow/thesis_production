@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from typing import Callable, Any
+import asyncio
 
 from data_struct import *
 
@@ -169,15 +170,13 @@ class TrackerGateway(ABC):
     def enable_recording(self) -> None:
         """ change if counted vehicles should get saved """
 
-    # TODO: handle loghandler
     @abstractmethod
-    def subscribe_to_log(self) -> tuple[Any] | list[Any]:
-        """ get log message """
+    def subscribe_to_log(self) -> tuple[asyncio.Queue, list[dict]]:
+        """ Subscribe to log handler to receice messages """
 
-    # TODO: handle loghandler
     @abstractmethod
-    def unsubscribe_to_log(self, queue) -> None:
-        """ unsubcribe from log """
+    def unsubscribe_from_log(self, queue: asyncio.Queue) -> None:
+        """ unsubcribe from log handler """
 
     @abstractmethod
     async def next_frame(self, sequence: int) -> tuple[bytes, int]:

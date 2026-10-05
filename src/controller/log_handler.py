@@ -3,7 +3,7 @@ import asyncio
 from datetime import datetime, timezone
 import logging
 
-class WebSocketLogHandler(logging.Handler):
+class LogStreamHandler(logging.Handler):
     """Forwards log records to bounded asyncio queues without blocking worker threads."""
 
     def __init__(self, history_size: int = 100, queue_size: int = 200) -> None:

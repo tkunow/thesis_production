@@ -343,7 +343,7 @@ export default function FrameCanvas(props: FrameCanvasProps) {
     return (
         <canvas
         ref={canvasRef}
-        className="aspect-video h-auto w-full touch-none object-contain"
+        className="block h-full max-h-full w-full touch-none object-contain"
         aria-label="Bearbeiteter Kamera-Livestream"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}

@@ -35,12 +35,13 @@ function TopicHeader({ content }: { content : string }){
 
 function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, saving }: VideoConfProps) {
     return (
-        <div className="mb-5 flex">
-            <div className="flex-auto">
+        <div className="mb-5 flex flex-wrap items-start">
+            <div className="min-w-0 flex-[1_1_32rem]">
                 <TopicHeader content="Videostream ändern" />
                 <section className="flex ml-5">
                     <label htmlFor="stream_source" className="flex-none m-2">Videoquelle einstellen</label>
                     <input
+                        className="min-w-0 flex-1"
                         type="text"
                         value={config.stream.source}
                         id="stream_source"
@@ -74,10 +75,11 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
                         }}
                     />
                 </section>
-                <section className="flex ml-5">
+                <section className="flex ml-5 flex-col md:flex-row">
                     <p className="flex-none m-2">Video Auflösung einstellen</p>
                     <label htmlFor="stream_width" className="flex-none m-2">Breite</label>
                     <input
+                        className="w-24"
                         type="number"
                         value={config.stream.width}
                         min="1"
@@ -96,6 +98,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
                     />
                     <label htmlFor="stream_height" className="flex-none m-2">Höhe</label>
                     <input
+                        className="w-24"
                         type="number"
                         value={config.stream.height}
                         min="1"
@@ -139,6 +142,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
                 <section className="flex ml-5">
                     <label htmlFor="threshold" className="flex-none m-2">Trigger threshold speichern</label>
                     <input
+                        className="w-24"
                         type="number"
                         value={config.trigger.threshold}
                         min="1"
@@ -165,7 +169,7 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
                     <button onClick={onSaveRoi} disabled={saving} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
                 </section>
             </div>
-            <div className="flex-1">
+            <div className="aspect-video min-w-0 flex-[1_1_32rem]">
                 <FrameCanvas
                     config={config}
                     visibility={{ trigger: true, roi: true }}

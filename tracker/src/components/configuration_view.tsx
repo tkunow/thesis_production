@@ -9,6 +9,7 @@ type ConfigurationOptions = "detection" | "video" | "recording" | "logging";
 
 interface DetectionConfProps {
     onSaveModel: () => void;
+    onSaveTracker: () => void;
     config: Settings;
     onChange: (config: Settings) => void;
     saving: boolean;
@@ -176,8 +177,9 @@ function VideoConf({ config, onChange, onSaveTrigger, onSaveRoi, onSaveStream, s
     );
 }
 
-function DetectionConf({config, onChange, onSaveModel, saving}: DetectionConfProps) {
+function DetectionConf({config, onChange, onSaveModel, onSaveTracker, saving}: DetectionConfProps) {
     const [models, setModels] = useState<DetectionModel[] | null>(null)
+    const [trackers, setTracker] = useState<GenericModel[] | null>(null)
 
     useEffect(() => {
         const getModels = async () => {
@@ -191,11 +193,26 @@ function DetectionConf({config, onChange, onSaveModel, saving}: DetectionConfPro
                 console.error('Erkennungs Models konnten nicht geladen werden');
             }
         }
+        const getTracker = async () => {
+            try {
+                const response = await fetch('/api/settings/tracker');
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const result = await response.json();
+                setTracker(result);
+            }
+            catch(error) {
+                console.error('Tracking Models konnten nicht geladen werden');
+            }
+        }
         getModels()
+        getTracker()
     }, []);
 
     const currentModel = models?.find(
         model => model.id === config.current_model.id
+    )
+    const currentTracker = trackers?.find(
+        tracker => tracker.id === config.current_tracker.id
     )
 
     return (
@@ -234,8 +251,45 @@ function DetectionConf({config, onChange, onSaveModel, saving}: DetectionConfPro
                 </select>
             </section>
             <section className="flex ml-5">
-                <p className="flex-none m-2">Roi speichern</p>
+                <p className="flex-none m-2">Erkennungsmodel speichern</p>
                 <button onClick={onSaveModel} disabled={saving || !currentModel} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
+            </section>
+            <TopicHeader content="Trackingmodel einstellen" />
+            <section className="flex ml-5">
+                <p className="flex-none m-2">Tracker wählen</p>
+                <select
+                    value={currentTracker ? String(currentTracker.id) : ""}
+                    disabled={saving || !trackers?.length}
+                    onChange={event => {
+                        const tracker = trackers?.find(
+                            item => String(item.id) === event.currentTarget.value
+                        );
+                        if (!tracker) return;
+
+                        onChange({
+                            ...config,
+                            current_tracker: tracker
+                        })
+                    }}
+                >
+                    {!currentTracker && (
+                        <option value="" disabled>
+                            {!trackers?.length
+                                ? "Keine Tracker verfügbar"
+                                : "Aktuelle Tracker nicht verfügbar"}
+                        </option>
+                    )}
+
+                    {trackers?.map(tracker => (
+                        <option key={tracker.id} value={String(tracker.id)}>
+                            {tracker.name}
+                        </option>
+                    ))}
+                </select>
+            </section>
+            <section className="flex ml-5">
+                <p className="flex-none m-2">Trackingsmodel speichern</p>
+                <button onClick={onSaveTracker} disabled={saving || !currentTracker} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
             </section>
         </div>
     )
@@ -282,6 +336,25 @@ export default function ConfigurationView() {
             setSaveMessage('Erkennungsmodell gespeichert.');
         } catch (error) {
             console.error('Erkennungsmodell konnte nicht gespeichert werden', error);
+            setSaveMessage('Speichern fehlgeschlagen. Bitte erneut versuchen.');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const saveTracker = async () => {
+        if (!settings || saving) return;
+        setSaving(true)
+        setSaveMessage(null);
+        try{
+            const response = await fetch(
+                `/api/settings/tracker/current/${settings.current_tracker.id}`,
+                { method: 'POST' },
+            );
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            setSaveMessage('Trackingmodell gespeichert.');
+        } catch (error) {
+            console.error('Trackingmodell konnte nicht gespeichert werden', error);
             setSaveMessage('Speichern fehlgeschlagen. Bitte erneut versuchen.');
         } finally {
             setSaving(false);
@@ -354,6 +427,7 @@ export default function ConfigurationView() {
                         <>
                             <DetectionConf 
                                 onSaveModel={saveModel}
+                                onSaveTracker={saveTracker}
                                 config={settings}
                                 onChange={setSettings}
                                 saving={saving}

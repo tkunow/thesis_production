@@ -157,7 +157,7 @@ async def get_specific_tracker(tracker_id: int, gateway: Gateway):
 
 @router.post('/api/settings/tracker/current/{tracker_id}', response_model=GenericModel)
 async def change_tracker(gateway: Gateway, tracker_id: int):
-    return await call_gateway(gateway.set_current_model, tracker_id)
+    return await call_gateway(gateway.set_current_tracker, tracker_id)
 
 
 # These service methods still contain `pass`. Do not report a successful no-op.

@@ -294,8 +294,8 @@ export default function LiveView(){
                         {online ? 'Live' : 'Warte aus Stream'}
                     </div>
                 </div>
-                <div className='flex max-h-[60%] shrink-0 py-3'>
-                    <div className='min-w-80 flex-1 mr-2'>
+                <div className='flex h-[60%] min-h-0 shrink-0 py-3'>
+                    <div className='min-h-0 min-w-80 flex-1 mr-2'>
                         {configError ? <p role="alert">{configError}</p> : settings ? (
                             <FrameCanvas
                                 config={settings}

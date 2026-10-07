@@ -149,14 +149,16 @@ class TrackerService(TrackerGateway):
     def use_backup(self, backup_id: int) -> None:
         pass
 
-    def enable_recording(self) -> None:
+    def enable_recording(self, activate: int) -> int:
         with self._settings_lock:
             previous = self._database.get_settings()
             self._update_settings(
-                lambda: self._database.set_recording_setting(int(not previous.recording)),
+                lambda: self._database.set_recording_setting(activate),
                 lambda: self._database.set_recording_setting(int(previous.recording)),
                 previous,
             )
+        return activate
+
     def subscribe_to_log(self) -> tuple[asyncio.Queue, list[dict]]:
         return self._log_handler.subscribe()
 

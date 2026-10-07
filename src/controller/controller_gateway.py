@@ -167,7 +167,7 @@ class TrackerGateway(ABC):
         """ use backup """
 
     @abstractmethod
-    def enable_recording(self) -> None:
+    def enable_recording(self, activate) -> int:
         """ change if counted vehicles should get saved """
 
     @abstractmethod

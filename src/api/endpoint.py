@@ -181,11 +181,13 @@ async def use_backup(backup_id: int):
     raise HTTPException(501, 'Backup-Wiederherstellung ist noch nicht implementiert')
 
 
-@router.post('/api/recording', status_code=202, response_model=ControllerConfig)
+@router.post('/api/settings/recording', status_code=202, response_model=ControllerConfig)
 async def recording(gateway: Gateway):
-    await call_gateway(gateway.enable_recording)
     settings = await call_gateway(gateway.get_settings)
-    return ControllerConfig(status='ok', msg=f'recording changed to {settings.recording}', enabled=settings.recording)
+    enabled = bool(await call_gateway(gateway.enable_recording, int(not settings.recording)))
+    return ControllerConfig(status='ok', msg=f'trigger show changed to {enabled}', enabled=enabled)
+
+
 
 
 @router.websocket('/ws/log')

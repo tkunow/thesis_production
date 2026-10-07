@@ -24,6 +24,13 @@ interface VideoConfProps {
     saving: boolean;
 }
 
+interface RecordingConfProps {
+    config: Settings;
+    onChange: (config: Settings) => void;
+    onSaveRecording: () => void;
+    saving: boolean;
+}
+
 function TopicHeader({ content }: { content : string }){
     return (
             <section className="flex">
@@ -299,6 +306,32 @@ function DetectionConf({config, onChange, onSaveModel, onSaveTracker, saving}: D
     )
 }
 
+function RecordingConf({ config, onChange, onSaveRecording, saving }: RecordingConfProps) {
+    return (
+        <div className="mb-5">
+            <TopicHeader content="Aufnahme Einstellungen" />
+            <section className="flex ml-5">
+                <label htmlFor="recording_state"> Aufnahmestatus</label>
+                <input 
+                    type="checkbox"
+                    id="recording_state"
+                    checked={config.recording}
+                    onChange={event => {
+                        onChange({
+                            ...config,
+                            recording: Boolean(event.currentTarget.checked)
+                        })
+                    }}
+                />
+            </section>
+            <section className="flex ml-5">
+                <p className="flex-none m-2">Aufnahme Einstellungen speichern</p>
+                <button onClick={onSaveRecording} disabled={saving} className="flex-none m-2 rounded-md border-slate-600 border px-2 hover:bg-slate-100">speichern</button>
+            </section>
+        </div>
+    )
+}
+
 export default function ConfigurationView() {
     const [option, setOption] = useState<ConfigurationOptions>("detection");
     const [settings, setSettings] = useState<Settings | null>(null);
@@ -326,6 +359,22 @@ export default function ConfigurationView() {
         getSettings();
         return () => controller.abort();
     }, []);
+
+    const saveRecordingState = async () => {
+        setSaving(true);
+        setSaveMessage(null);
+        try {
+            const response = await fetch('/api/settings/recording', { method: 'POST' });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            setSaveMessage('Aufnahmestatus gespeichert.');
+        } catch (error) {
+            console.error('Aufnahmestatus konnte nicht umgeschaltet werden', error)
+            setSaveMessage('Speichern fehlgeschlagen. Bitte erneut versuchen.');
+        }
+        finally {
+            setSaving(false);
+        }
+    };
 
     const saveModel = async () => {
         if (!settings || saving) return;
@@ -441,7 +490,19 @@ export default function ConfigurationView() {
                     ) : <p>Einstellungen werden geladen …</p>
 
                 )}
-                {option === "recording" && <p>recording</p>}
+                {option === "recording" && (
+                    loadError ? <p role="alert">{loadError}</p> : settings ? (
+                        <>
+                            <RecordingConf
+                                config={settings}
+                                onChange={setSettings}
+                                onSaveRecording={saveRecordingState}
+                                saving={saving}
+                            />
+                            {saveMessage && <p role="status">{saveMessage}</p>}
+                        </>
+                    ) : <p>Einstellungen werden geladen …</p>
+                )}
                 {option === "logging" && <p>logging</p>}
                 {option === "video" && (
                     loadError ? <p role="alert">{loadError}</p> : settings ? (

@@ -195,9 +195,13 @@ class VehicleCounter(BaseSolution):
                  mechanism: TriggerMechanism = TriggerMechanism.ORIENTATION,
                  on_vehicle_event: Callable[[VehicleEvent], None] | None = None,
                  session_id: str | None = None,
+                 nms: bool = True,
                  **kwargs: Any
                  ) -> None:
+
         super().__init__(**kwargs)
+
+        self.track_add_args.update({"nms": nms})
         self.trigger_line = trigger_line
         self.recording_dir = recording_dir
         self.recording_enabled = recording_enable

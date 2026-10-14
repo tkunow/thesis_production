@@ -35,6 +35,7 @@ class PrepareModel:
             format="openvino", 
             imgsz=imgsz,
             device="cpu",
+            nms=False
         ))
         exported_model.rename(filename)
         self._cleanup_model()

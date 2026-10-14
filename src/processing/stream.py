@@ -110,6 +110,7 @@ class StreamView(ProcessingController):
                     recording_enable=settings.recording,
                     session_id=session_id,
                     on_vehicle_event=self.process_events.set_vehicle_events,
+                    nms=False
                 )
                 counter.track_add_args["rect"] = False
             except Exception:

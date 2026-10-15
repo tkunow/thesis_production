@@ -1,0 +1,92 @@
+import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+from enum import Enum
+import asyncio
+
+from logger.logger_config_gateway import LoggerGateway, StreamLoggerGateway
+from logger.log_stream_handler import LogStreamHandler
+
+class LoggerType(Enum):
+    PROCESSING = "processing"
+    ENDPOINT = "endpoint"
+    DATABASE = "database"
+    PERFORMANCE = "performance"
+
+class LoggerConfig(LoggerGateway, StreamLoggerGateway):
+    def __init__(self, log_dir: Path, level: str = "INFO") -> None:
+        self._log_dir = log_dir
+        self._log_dir.mkdir(parents=True, exist_ok=True)
+        self._level = level
+
+        self._file_format = logging.Formatter(
+            "%(asctime)s %(levelname)s %(message)s"
+        )
+        self._console_format ="%(asctime)s %(levelname)s [%(name)s] %(message)s"
+        self._handlers = []
+        self._init_file_logger()
+        self._root = logging.getLogger()
+        self._stream_handler = LogStreamHandler()
+
+    def _init_file_logger(self) -> None:
+        destination = {
+            LoggerType.PROCESSING: "processing.log",
+            LoggerType.ENDPOINT: "endpoint.log",
+            LoggerType.DATABASE: "database.log",
+            LoggerType.PERFORMANCE: "performance.log"
+        }
+
+        try:
+            for logger_name, filename in destination.items():
+                handler = RotatingFileHandler(
+                    self._log_dir / filename,
+                    maxBytes=10 * 1024 * 1024,
+                    backupCount=5,
+                    encoding="utf-8"
+                )
+                self._handlers.append(handler)
+                handler.setLevel(self._level)
+                handler.setFormatter(self._file_format)
+                handler.addFilter(logging.Filter(logger_name.value))
+        except Exception:
+            for handler in self._handlers:
+                handler.close()
+            raise
+
+    def start(self) -> None:
+        logging.basicConfig(level=self._level, format=self._console_format)
+        self._root.setLevel(self._level)
+
+        # Add log handler for websocket
+        self._stream_handler.start(asyncio.get_running_loop())
+        self._root.addHandler(self._stream_handler)
+
+        # Add log handler for file
+        for handler in self._handlers:
+            self._root.addHandler(handler)
+
+    def stop(self) -> None:
+        # Remove log handler for websocket
+        self._root.removeHandler(self._stream_handler)
+        self._stream_handler.stop()
+        self._stream_handler.close()
+
+        # Remove log handler for file
+        for handler in self._handlers:
+            self._root.removeHandler(handler)
+            handler.close()
+        self._handlers.clear()
+
+    def subscribe(self) -> tuple[asyncio.Queue, list[dict]]:
+        return self._stream_handler.subscribe()
+
+    def unsubscribe(self, queue: asyncio.Queue) -> None:
+        self._stream_handler.unsubscribe(queue)
+
+    def setLevel(self, level: str) -> None:
+        self._level = level
+
+        self._root.setLevel(self._level)
+        self._stream_handler.setLevel(level)
+        for handler in self._handlers:
+            handler.setLevel(level)

@@ -14,8 +14,9 @@ from ultralytics.utils.plotting import colors
 
 from .custom_types import Point, Line
 from .extended_solutions import ExtendedSolutionAnnotator
+from logger.logger_config import LoggerType
 
-LOGGER = logging.getLogger("image-processing")
+LOGGER = logging.getLogger(LoggerType.PROCESSING.value)
 
 class TriggerMechanism(Enum):
     ORIENTATION = 1
@@ -212,6 +213,8 @@ class VehicleCounter(BaseSolution):
 
         self.vehicle_trigger = TriggerContext(self._set_trigger_mechanism(mechanism))
         self.obj_tracker: dict[int, Any] = {}
+        LOGGER.debug("Fahrzeugzähler initialisiert: session_id=%s mechanism=%s threshold=%s recording=%s",
+                     self.session_id, mechanism.name, threshold, recording_enable)
 
     def _queue_vehicle_event(self, track_id: int, vehicle_class: str, confidence: float, frame) -> None:
         if self.on_vehicle_event is None:
@@ -226,24 +229,33 @@ class VehicleCounter(BaseSolution):
                 filename = directory / f"{now:%Y-%m-%d_%H-%M-%S_%f}_{track_id}_{uuid4().hex}.png"
                 if cv2.imwrite(str(filename), frame):
                     photo = VehiclePhoto(id=0, path=str(filename), date=detected_at)
+                    LOGGER.debug("Fahrzeugbild gespeichert: session_id=%s track_id=%s path=%s",
+                                 self.session_id, track_id, filename)
                 else:
-                    LOGGER.error("Fahrzeugbild konnte nicht gespeichert werden")
+                    LOGGER.error("Fahrzeugbild konnte nicht gespeichert werden: session_id=%s track_id=%s path=%s",
+                                 self.session_id, track_id, filename)
             except (OSError, cv2.error):
-                LOGGER.exception("Fahrzeugbild konnte nicht gespeichert werden")
+                LOGGER.exception("Fahrzeugbild konnte nicht gespeichert werden: session_id=%s track_id=%s directory=%s",
+                                 self.session_id, track_id, self.recording_dir)
         # IDs are assigned by ProcessService/DBMapper, not by the counter.
         self._pending_events[track_id] = VehicleEvent(
             id=0, detected_at=detected_at, session_id=self.session_id,
             track_id=track_id, vehicle_class=vehicle_class, confidence=confidence, photo=photo,
         )
 
+        LOGGER.debug("Fahrzeugereignis vorgemerkt: session_id=%s track_id=%s vehicle_class=%s confidence=%.3f photo=%s pending=%s",
+                     self.session_id, track_id, vehicle_class, confidence, photo is not None, len(self._pending_events))
+
     def _save_pending_events(self) -> None:
         for track_id, event in list(self._pending_events.items()):
             try:
                 self.on_vehicle_event(event)
             except Exception:
-                LOGGER.exception("Fahrzeugereignis konnte nicht gespeichert werden; erneuter Versuch beim nächsten Frame")
+                LOGGER.exception("Fahrzeugereignis konnte nicht gespeichert werden; erneuter Versuch beim nächsten Frame: session_id=%s track_id=%s pending=%s",
+                                 self.session_id, track_id, len(self._pending_events))
             else:
                 del self._pending_events[track_id]
+                LOGGER.debug("Fahrzeugereignis übergeben: session_id=%s track_id=%s", self.session_id, track_id)
 
     def _set_trigger_mechanism(self, mechanism: TriggerMechanism) -> TriggerLine:
         if mechanism is TriggerMechanism.AREA:
@@ -251,12 +263,12 @@ class VehicleCounter(BaseSolution):
         elif mechanism is TriggerMechanism.ORIENTATION:
             return TriggerOriantation(self.trigger_line)
         else:
-            LOGGER.error("Trigger konnte nicht getauscht werden, unbekannter Trigger")
+            LOGGER.error("Unbekannter Triggermechanismus: mechanism=%s", mechanism)
 
     def forget_tracks(self, track_ids):
         super().forget_tracks(track_ids)
         for track_id in  track_ids:
-            LOGGER.info("Entferne track %s", track_id)
+            LOGGER.debug("Track entfernt: session_id=%s track_id=%s", self.session_id, track_id)
             self.obj_tracker.pop(int(track_id), None)
 
 
@@ -301,7 +313,8 @@ class VehicleCounter(BaseSolution):
             centroid = Point(int((box[0] + box[2]) // 2), int((box[1] + box[3]) // 2))
 
             if track_id not in self.obj_tracker:
-                LOGGER.info("Neues Fahrzeug erkannt %s", track_id)
+                LOGGER.debug("Neuer Track erkannt: session_id=%s track_id=%s vehicle_class=%s confidence=%.3f",
+                             self.session_id, track_id, self.names[int(clss)], float(conf))
                 self.obj_tracker[track_id] = {
                     "distance": self.vehicle_trigger.triggerline.get_distance_to_line(centroid),
                     "line_point": self.vehicle_trigger.triggerline.get_point_on_line(centroid),
@@ -313,6 +326,8 @@ class VehicleCounter(BaseSolution):
                 self.vehicle_trigger.check_position(centroid, self.obj_tracker[track_id])
 
                 if self.obj_tracker[track_id]["counter"] and pre_counter is False:
+                    LOGGER.debug("Zähllinie ausgelöst: session_id=%s track_id=%s vehicle_class=%s",
+                                 self.session_id, track_id, self.names[int(clss)])
                     self._queue_vehicle_event(int(track_id), self.names[int(clss)], float(conf), im0)
 
             distance.append(self.obj_tracker[track_id]["distance"])

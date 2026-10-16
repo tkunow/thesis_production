@@ -13,6 +13,16 @@ class LoggerType(Enum):
     DATABASE = "database"
     PERFORMANCE = "performance"
 
+class SuppressNoTracksFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not (
+            record.name == "ultralytics"
+            and record.levelno == logging.WARNING
+            and record.module == "solutions"
+            and record.funcName == "extract_tracks"
+            and record.getMessage() == "No tracks found."
+        )
+
 class LoggerNamesFilter(logging.Filter):
     def __init__(self, *names: str) -> None:
         super().__init__()
@@ -33,6 +43,7 @@ class LoggerConfig(LoggerGateway, StreamLoggerGateway):
             "%(asctime)s %(levelname)s %(message)s"
         )
         self._console_format ="%(asctime)s %(levelname)s [%(name)s] %(message)s"
+        self._ultralytics_filter = SuppressNoTracksFilter()
         self._handlers = []
         self._init_file_logger()
         self._root = logging.getLogger()
@@ -63,6 +74,13 @@ class LoggerConfig(LoggerGateway, StreamLoggerGateway):
                         "%(asctime)s %(levelname)s [%(name)s] %(message)s"
                     ))
                     handler.addFilter(LoggerNamesFilter(LoggerType.ENDPOINT.value, "uvicorn", "fastapi"))
+                elif logger_name == LoggerType.PROCESSING:
+                    handler.setFormatter(logging.Formatter(
+                        "%(asctime)s %(levelname)s [%(name)s] %(message)s"
+                    ))
+                    handler.addFilter(LoggerNamesFilter(
+                        LoggerType.PROCESSING.value, "ultralytics"
+                    ))
                 else:
                     handler.addFilter(logging.Filter(logger_name.value))
         except Exception:
@@ -80,6 +98,16 @@ class LoggerConfig(LoggerGateway, StreamLoggerGateway):
 
             logger.propagate =True
             logger.setLevel(logging.NOTSET)
+
+    def configure_ultralytics_logging(self) -> None:
+        """Configure after Ultralytics initializes its logger, before model loading."""
+        from ultralytics.utils import LOGGER as ultralytics_logger
+
+        for handler in ultralytics_logger.handlers[:]:
+            ultralytics_logger.removeHandler(handler)
+        ultralytics_logger.addFilter(self._ultralytics_filter)
+        ultralytics_logger.propagate = True
+        ultralytics_logger.setLevel(logging.NOTSET)
 
     def start(self) -> None:
         """Start file and console logging before the server creates its event loop."""

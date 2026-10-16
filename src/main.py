@@ -16,8 +16,9 @@ LOGGER = logging.getLogger("tracker")
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 
 
-def create_processing(settings, events):
+def create_processing(settings, events, logger: LoggerConfig):
     # Import heavy inference dependencies only when starting the application.
+    logger.configure_ultralytics_logging()
     from processing.stream import StreamView
 
     return StreamView(
@@ -41,7 +42,7 @@ def build_app(logger: LoggerConfig):
 
             frames = FrameStore()
             events = ProcessService(database, frames)
-            processing = await asyncio.to_thread(create_processing, settings, events)
+            processing = await asyncio.to_thread(create_processing, settings, events, logger)
             service = TrackerService(database, processing, frames, logger)
             await asyncio.to_thread(processing.start)
             app.state.gateway = service

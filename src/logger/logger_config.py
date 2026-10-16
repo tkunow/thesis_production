@@ -6,6 +6,7 @@ import asyncio
 
 from logger.logger_config_gateway import LoggerGateway, StreamLoggerGateway
 from logger.log_stream_handler import LogStreamHandler
+from logger.performance import PerformanceCsvHandler, PerformanceCsvFormatter
 
 class LoggerType(Enum):
     PROCESSING = "processing"
@@ -54,12 +55,13 @@ class LoggerConfig(LoggerGateway, StreamLoggerGateway):
             LoggerType.PROCESSING: "processing.log",
             LoggerType.ENDPOINT: "endpoint.log",
             LoggerType.DATABASE: "database.log",
-            LoggerType.PERFORMANCE: "performance.log"
+            LoggerType.PERFORMANCE: "performance.csv"
         }
 
         try:
             for logger_name, filename in destination.items():
-                handler = RotatingFileHandler(
+                handler_type = PerformanceCsvHandler if logger_name == LoggerType.PERFORMANCE else RotatingFileHandler
+                handler = handler_type(
                     self._log_dir / filename,
                     maxBytes=10 * 1024 * 1024,
                     backupCount=5,
@@ -69,7 +71,11 @@ class LoggerConfig(LoggerGateway, StreamLoggerGateway):
                 handler.setLevel(self._level)
                 handler.setFormatter(self._file_format)
 
-                if logger_name == LoggerType.ENDPOINT:
+                if logger_name == LoggerType.PERFORMANCE:
+                    handler.setFormatter(PerformanceCsvFormatter())
+                    handler.addFilter(logging.Filter(logger_name.value))
+                    handler.addFilter(lambda record: hasattr(record, "performance"))
+                elif logger_name == LoggerType.ENDPOINT:
                     handler.setFormatter(logging.Formatter(
                         "%(asctime)s %(levelname)s [%(name)s] %(message)s"
                     ))

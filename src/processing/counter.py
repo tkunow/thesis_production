@@ -1,6 +1,8 @@
 from math import sqrt
 from typing import Any, Callable
 import logging
+from time import monotonic
+from logger.performance import PERFORMANCE
 from datetime import datetime, timezone
 from uuid import uuid4
 from data_struct import VehicleEvent, VehiclePhoto
@@ -288,7 +290,10 @@ class VehicleCounter(BaseSolution):
         the distance between triggerline and objects in pixel.
         """
 
+        extraction_started = monotonic()
         self.extract_tracks(im0)
+        PERFORMANCE.observe("track_extract", (monotonic() - extraction_started) * 1000)
+        PERFORMANCE.observe("inference", self.tracks.speed.get("inference"))
 
         annotator = ExtendedSolutionAnnotator(
             original_frame if original_frame is not None else im0,
@@ -339,6 +344,7 @@ class VehicleCounter(BaseSolution):
             annotator.plot_distance_and_line(self.obj_tracker[track_id]["distance"], centroid, self.obj_tracker[track_id]["line_point"])
 
         self._save_pending_events()
+        PERFORMANCE.pending(len(self._pending_events))
         plot_im = annotator.result()
 
         return SolutionResults(

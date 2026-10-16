@@ -15,6 +15,7 @@ from .preprocessing import FrameProcessing
 from .model import PrepareModel
 from .processing_controller import ProcessingController
 from logger.logger_config import LoggerType
+from logger.performance import PERFORMANCE
 
 LOGGER = logging.getLogger(LoggerType.PROCESSING.value)
 PERFORMANCE_LOGGER = logging.getLogger(LoggerType.PERFORMANCE.value)
@@ -133,6 +134,7 @@ class StreamView(ProcessingController):
                 self.model, self.frame_processing, self.vehicle_counter = model, processing, counter
                 self.session_id = session_id
                 self._generation += 1
+                PERFORMANCE.reset(session_id, self._generation)
                 self._tracking_frame = None
                 self._tracking_condition.notify_all()
             with self._fps_lock:
@@ -191,13 +193,15 @@ class StreamView(ProcessingController):
             LOGGER.info("Videoverarbeitung beendet: session_id=%s", self.session_id)
 
     def _publish_capture(self, generation, frame) -> None:
+        received_at = time.monotonic()
         with self._tracking_condition:
             if generation != self._generation or self._stop_event.is_set():
                 return
-            self._tracking_frame = (generation, frame)
+            PERFORMANCE.capture(dropped=self._tracking_frame is not None)
+            self._tracking_frame = (generation, frame, received_at)
             self._tracking_condition.notify_all()
 
-    def _process_frame(self, generation, frame) -> bool:
+    def _process_frame(self, generation, frame, received_at) -> bool:
         with self._tracker_lock:
             if generation != self._generation or self._stop_event.is_set():
                 return False
@@ -209,14 +213,18 @@ class StreamView(ProcessingController):
                 self.frame_processing.process(frame), original_frame=frame,
                 roi_offset=(roi_start.x, roi_start.y),
             )
+            encode_started = time.monotonic()
             success, encoded = cv2.imencode(".jpg", results.plot_im,
                                            [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality])
+            PERFORMANCE.observe("jpeg_encode", (time.monotonic() - encode_started) * 1000)
             if success:
                 self.process_events.on_frame(encoded.tobytes())
                 with self._fps_lock:
                     self._last_frame_at = time.monotonic()
             else:
                 LOGGER.warning("Frame konnte nicht als JPEG kodiert werden: generation=%s", generation)
+            PERFORMANCE.observe("frame_age", (time.monotonic() - received_at) * 1000)
+            PERFORMANCE.processed(len(self.vehicle_counter._pending_events))
             return True
 
     def run_tracking(self) -> None:
@@ -225,15 +233,22 @@ class StreamView(ProcessingController):
         processed = 0
         while not self._stop_event.is_set():
             with self._tracking_condition:
-                self._tracking_condition.wait_for(lambda: self._stop_event.is_set() or self._tracking_frame is not None)
+                self._tracking_condition.wait_for(
+                    lambda: self._stop_event.is_set() or self._tracking_frame is not None, timeout=1.0
+                )
                 if self._stop_event.is_set():
                     break
-                generation, frame = self._tracking_frame
+                pending_frame = self._tracking_frame
                 self._tracking_frame = None
+            if pending_frame is None:
+                with self._tracker_lock:
+                    PERFORMANCE.log_if_due(PERFORMANCE_LOGGER)
+                continue
+            generation, frame, received_at = pending_frame
             if generation != generation_seen:
                 generation_seen, started, processed = generation, time.monotonic(), 0
             try:
-                if self._process_frame(generation, frame):
+                if self._process_frame(generation, frame, received_at):
                     processed += 1
             except Exception:
                 LOGGER.exception("Tracking eines Frames fehlgeschlagen: generation=%s", generation)
@@ -246,12 +261,9 @@ class StreamView(ProcessingController):
                         with self._fps_lock:
                             self._tracking_fps = tracking_fps
                             self._tracking_fps_updated = now
-                        # One sample per measurement window; extend with further metrics here.
-                        PERFORMANCE_LOGGER.info(
-                            "session_id=%s generation=%s tracking_fps=%.2f processed_frames=%s interval_s=%.3f",
-                            self.session_id, generation, tracking_fps, processed, elapsed,
-                        )
                 started, processed = now, 0
+            with self._tracker_lock:
+                PERFORMANCE.log_if_due(PERFORMANCE_LOGGER)
 
     def _open_capture(self, stream):
         capture = cv2.VideoCapture(stream.source)

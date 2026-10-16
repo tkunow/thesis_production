@@ -11,11 +11,12 @@ from typing import Any, Callable
 from .schema import initialize_schema, TABLES
 from data_struct import GenericModel, LineConfig, Roi, RoiConfig, Stream, TriggerLine, DetectionModel
 from logger.logger_config import LoggerType
+from logger.performance import PERFORMANCE
 
 LOGGER = logging.getLogger(LoggerType.DATABASE.value)
 
 Operation = Callable[[sqlite3.Connection], Any]
-Command = tuple[Operation | None, Future | None, dict[str, Any]]
+Command = tuple[Operation | None, Future | None, dict[str, Any], float]
 
 
 def utc_now() -> str:
@@ -50,14 +51,18 @@ class EventWriter:
             initialize_schema(connection)
             ready.set_result(None)
             while True:
-                operation, future, context = self._commands.get()
+                operation, future, context, queued_at = self._commands.get()
                 if operation is None:
                     break
                 operation_name = operation.__qualname__.split(".<locals>")[0]
                 started = monotonic()
+                PERFORMANCE.observe("db_queue", (started - queued_at) * 1000)
                 try:
-                    with connection:
-                        result = operation(connection)
+                    try:
+                        with connection:
+                            result = operation(connection)
+                    finally:
+                        PERFORMANCE.observe("db_write", (monotonic() - started) * 1000)
                     level = logging.DEBUG if operation_name.rsplit(".", 1)[-1] in {
                         "record_vehicle", "record_photo", "link_vehicle_to_photo"
                     } else logging.INFO
@@ -89,7 +94,7 @@ class EventWriter:
                          operation.__qualname__, self.path)
             raise RuntimeError("EventWriter wurde nicht gestartet")
         future: Future = Future()
-        self._commands.put((operation, future, context))
+        self._commands.put((operation, future, context, monotonic()))
         try:
             return future.result(timeout=10)
         except TimeoutError:
@@ -315,7 +320,7 @@ class EventWriter:
         if not self._started:
             return
         LOGGER.debug("Datenbank-Writer wird beendet: path=%s pending=%s", self.path, self._commands.qsize())
-        self._commands.put((None, None, {}))
+        self._commands.put((None, None, {}, monotonic()))
         if self._thread is not None:
             self._thread.join(timeout=10)
         if self._thread is not None and self._thread.is_alive():

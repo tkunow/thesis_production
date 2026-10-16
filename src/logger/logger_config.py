@@ -13,6 +13,16 @@ class LoggerType(Enum):
     DATABASE = "database"
     PERFORMANCE = "performance"
 
+class LoggerNamesFilter(logging.Filter):
+    def __init__(self, *names: str) -> None:
+        super().__init__()
+        self.names = names
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return any(
+            record.name == name or record.name.startswith(name + ".")
+            for name in self.names
+        )
 class LoggerConfig(LoggerGateway, StreamLoggerGateway):
     def __init__(self, log_dir: Path, level: str = "INFO") -> None:
         self._log_dir = log_dir
@@ -47,11 +57,29 @@ class LoggerConfig(LoggerGateway, StreamLoggerGateway):
                 self._handlers.append(handler)
                 handler.setLevel(self._level)
                 handler.setFormatter(self._file_format)
-                handler.addFilter(logging.Filter(logger_name.value))
+
+                if logger_name == LoggerType.ENDPOINT:
+                    handler.setFormatter(logging.Formatter(
+                        "%(asctime)s %(levelname)s [%(name)s] %(message)s"
+                    ))
+                    handler.addFilter(LoggerNamesFilter(LoggerType.ENDPOINT.value, "uvicorn", "fastapi"))
+                else:
+                    handler.addFilter(logging.Filter(logger_name.value))
         except Exception:
             for handler in self._handlers:
                 handler.close()
             raise
+
+    def _configure_endpoint_logger(self) -> None:
+        """ remove uvicorn and fastapi loghandler to later ad them as filters to custom log handler """
+        for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "fastapi"):
+            logger = logging.getLogger(name)
+
+            for handler in logger.handlers[:]:
+                logger.removeHandler(handler)
+
+            logger.propagate =True
+            logger.setLevel(logging.NOTSET)
 
     def start(self) -> None:
         logging.basicConfig(level=self._level, format=self._console_format)
@@ -64,6 +92,8 @@ class LoggerConfig(LoggerGateway, StreamLoggerGateway):
         # Add log handler for file
         for handler in self._handlers:
             self._root.addHandler(handler)
+
+        self._configure_endpoint_logger()
 
     def stop(self) -> None:
         # Remove log handler for websocket

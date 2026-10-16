@@ -5,6 +5,7 @@ import threading
 from concurrent.futures import Future
 from datetime import datetime, timezone
 from pathlib import Path
+from time import monotonic
 from typing import Any, Callable
 
 from .schema import initialize_schema, TABLES
@@ -13,7 +14,7 @@ from data_struct import GenericModel, LineConfig, Roi, RoiConfig, Stream, Trigge
 
 LOGGER = logging.getLogger("database")
 Operation = Callable[[sqlite3.Connection], Any]
-Command = tuple[Operation | None, Future | None]
+Command = tuple[Operation | None, Future | None, dict[str, Any]]
 
 
 def utc_now() -> str:
@@ -32,6 +33,7 @@ class EventWriter:
     def start(self) -> None:
         if self._started:
             return
+        LOGGER.debug("Datenbank-Writer startet: path=%s", self.path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         ready: Future = Future()
         self._thread = threading.Thread(target=self._run, args=(ready,), name="event-writer", daemon=True)
@@ -47,100 +49,113 @@ class EventWriter:
             initialize_schema(connection)
             ready.set_result(None)
             while True:
-                operation, future = self._commands.get()
+                operation, future, context = self._commands.get()
                 if operation is None:
                     break
+                operation_name = operation.__qualname__.split(".<locals>")[0]
+                started = monotonic()
                 try:
                     with connection:
                         result = operation(connection)
+                    level = logging.DEBUG if operation_name.rsplit(".", 1)[-1] in {
+                        "record_vehicle", "record_photo", "link_vehicle_to_photo"
+                    } else logging.INFO
+                    LOGGER.log(level,
+                               "Datenbank-Schreibvorgang abgeschlossen: operation=%s context=%s duration_ms=%.1f",
+                               operation_name, context, (monotonic() - started) * 1000)
                     future.set_result(result)
                 except Exception as error:
+                    if isinstance(error, ValueError):
+                        LOGGER.warning("Datenbank-Schreibvorgang abgelehnt: operation=%s context=%s grund=%s",
+                                       operation_name, context, error)
+                    else:
+                        LOGGER.exception("Datenbank-Schreibvorgang fehlgeschlagen: operation=%s context=%s path=%s",
+                                         operation_name, context, self.path)
                     future.set_exception(error)
-                    LOGGER.exception("Event konnte nicht gespeichert werden")
         except Exception as error:
+            LOGGER.exception("Datenbank-Writer fehlgeschlagen: path=%s phase=%s",
+                             self.path, "Betrieb" if ready.done() else "Start")
             if not ready.done():
                 ready.set_exception(error)
-            LOGGER.exception("Event-Writer konnte nicht gestartet werden")
         finally:
             if connection is not None:
                 connection.close()
+                LOGGER.debug("Datenbank-Schreibverbindung geschlossen: path=%s", self.path)
 
-    def _execute(self, operation: Operation) -> Any:
+    def _execute(self, operation: Operation, **context: Any) -> Any:
         if not self._started:
+            LOGGER.error("Schreibvorgang ohne gestarteten Writer: operation=%s path=%s",
+                         operation.__qualname__, self.path)
             raise RuntimeError("EventWriter wurde nicht gestartet")
         future: Future = Future()
-        self._commands.put((operation, future))
-        return future.result(timeout=10)
+        self._commands.put((operation, future, context))
+        try:
+            return future.result(timeout=10)
+        except TimeoutError:
+            LOGGER.error("Wartezeit auf Schreibvorgang überschritten; Ergebnis noch unklar: operation=%s context=%s path=%s",
+                         operation.__qualname__, context, self.path)
+            raise
 
     # TODO: Löschen und Anlegen in einer Transaktion (atomarer Reset)
     def reset(self) -> None:
+        LOGGER.warning("Datenbank-Reset angefordert: path=%s", self.path)
         def operation(connection):
             for table in TABLES:
-                LOGGER.info("Drop Table %s from DB", table)
+                LOGGER.debug("Tabelle wird entfernt: table=%s", table)
                 connection.execute(f"DROP TABLE IF EXISTS {table}")
-            LOGGER.info("Baue Datenbank neu")
+            LOGGER.debug("Datenbankschema wird neu erstellt")
             initialize_schema(connection)
         return self._execute(operation)
 
     def save_stream_config(self, config: Stream) -> Stream:
         def operation(connection):
-            try:
-                row = connection.execute(
-                    """ UPDATE stream
-                        SET 
-                            stream_source=?,
-                            height=?,
-                            width=?,
-                            fps=?
-                        WHERE id == 1
-                        RETURNING id, stream_source AS source, width, height, fps
-                    """,
-                    (config.source, config.height, config.width, config.fps)
-                ).fetchone()
-                LOGGER.info("Neu Stream Konfiguration gespeichert")
-                return Stream(
-                    id=row["id"],
-                    source=row["source"],
-                    fps=row["fps"] if row["fps"] is not None else None,
-                    width=row["width"],
-                    height=row["height"],
-                )
-            except Exception:
-                LOGGER.exception("Stream Konfiguration konnte nicht gespeichert werden")
-                raise
-        return self._execute(operation)
+            row = connection.execute(
+                """ UPDATE stream
+                    SET
+                        stream_source=?,
+                        height=?,
+                        width=?,
+                        fps=?
+                    WHERE id == 1
+                    RETURNING id, stream_source AS source, width, height, fps
+                """,
+                (config.source, config.height, config.width, config.fps)
+            ).fetchone()
+            return Stream(
+                id=row["id"],
+                source=row["source"],
+                fps=row["fps"] if row["fps"] is not None else None,
+                width=row["width"],
+                height=row["height"],
+            )
+        return self._execute(operation, width=config.width, height=config.height, fps=config.fps)
 
     def save_triggerline(self, config: LineConfig) -> TriggerLine:
         def operation(connection):
-            try:
-                row = connection.execute(
-                    """ UPDATE trigger
-                        SET 
-                            line_start_x=?, 
-                            line_start_y=?, 
-                            line_end_x=?, 
-                            line_end_y=?,
-                            threshold=?,
-                            mechanism=?
-                        WHERE id == (SELECT trigger_line FROM settings WHERE id=1)
-                        RETURNING *
-                    """,
-                    (config.line_start_x, config.line_start_y, config.line_end_x, config.line_end_y, config.threshold, config.mechanism)
-                ).fetchone()
-                LOGGER.info("Neue Triggerlinie bei Start (%s, %s) Ende (%s, %s)", row["line_start_x"], row["line_start_y"], row["line_end_x"], row["line_end_y"])
-                return TriggerLine(
-                    id=row["id"],
-                    line_start_x=row["line_start_x"],
-                    line_start_y=row["line_start_y"],
-                    line_end_x=row["line_end_x"],
-                    line_end_y=row["line_end_y"],
-                    threshold=row["threshold"],
-                    mechanism=row["mechanism"],
+            row = connection.execute(
+                """ UPDATE trigger
+                    SET
+                        line_start_x=?,
+                        line_start_y=?,
+                        line_end_x=?,
+                        line_end_y=?,
+                        threshold=?,
+                        mechanism=?
+                    WHERE id == (SELECT trigger_line FROM settings WHERE id=1)
+                    RETURNING *
+                """,
+                (config.line_start_x, config.line_start_y, config.line_end_x, config.line_end_y, config.threshold, config.mechanism)
+            ).fetchone()
+            return TriggerLine(
+                id=row["id"],
+                line_start_x=row["line_start_x"],
+                line_start_y=row["line_start_y"],
+                line_end_x=row["line_end_x"],
+                line_end_y=row["line_end_y"],
+                threshold=row["threshold"],
+                mechanism=row["mechanism"],
             )
-            except Exception:
-                LOGGER.exception("TriggerLinie konnte nicht gespeichert werden")
-                raise
-        return self._execute(operation)
+        return self._execute(operation, start=(config.line_start_x, config.line_start_y), end=(config.line_end_x, config.line_end_y), threshold=config.threshold, mechanism=config.mechanism)
 
     def set_trigger_show(self, active: int) -> None:
         def operation(connection):
@@ -150,7 +165,7 @@ class EventWriter:
                     WHERE id == 1
                 """,(active,),
             )
-        return self._execute(operation)
+        return self._execute(operation, active=active)
 
     def set_roi_show(self, active: int) -> None:
         def operation(connection):
@@ -160,35 +175,30 @@ class EventWriter:
                     WHERE id == 1
                 """,(active,),
             )
-        return self._execute(operation)
+        return self._execute(operation, active=active)
 
     def save_roi(self, config: RoiConfig) -> Roi:
         def operation(connection):
-            try:
-                row = connection.execute(
-                    """UPDATE roi
-                        SET roi_left_up_x=?,
-                            roi_left_up_y=?,
-                            roi_right_down_x=?,
-                            roi_right_down_y=?
-                        WHERE id == (SELECT roi FROM settings WHERE id=1)
-                        RETURNING *
-                    """,
-                    (config.roi_left_up_x, config.roi_left_up_y, config.roi_right_down_x, config.roi_right_down_y)
-                ).fetchone()
-                LOGGER.info("Neue Region of Interest bei Start (%s, %s) Ende (%s, %s)", config.roi_left_up_x, config.roi_left_up_y, config.roi_right_down_x, config.roi_right_down_y)
-                return Roi(
-                    id=row["id"],
-                    roi_left_up_x=row["roi_left_up_x"],
-                    roi_left_up_y=row["roi_left_up_y"],
-                    roi_right_down_x=row["roi_right_down_x"],
-                    roi_right_down_y=row["roi_right_down_y"],
+            row = connection.execute(
+                """UPDATE roi
+                    SET roi_left_up_x=?,
+                        roi_left_up_y=?,
+                        roi_right_down_x=?,
+                        roi_right_down_y=?
+                    WHERE id == (SELECT roi FROM settings WHERE id=1)
+                    RETURNING *
+                """,
+                (config.roi_left_up_x, config.roi_left_up_y, config.roi_right_down_x, config.roi_right_down_y)
+            ).fetchone()
+            return Roi(
+                id=row["id"],
+                roi_left_up_x=row["roi_left_up_x"],
+                roi_left_up_y=row["roi_left_up_y"],
+                roi_right_down_x=row["roi_right_down_x"],
+                roi_right_down_y=row["roi_right_down_y"],
 
-                )
-            except Exception:
-                LOGGER.exception("Region of Interest konnten nicht gespeichert werden")
-                raise
-        return self._execute(operation)
+            )
+        return self._execute(operation, top_left=(config.roi_left_up_x, config.roi_left_up_y), bottom_right=(config.roi_right_down_x, config.roi_right_down_y))
 
     def set_model(self, model_id: int) -> DetectionModel:
         def operation(connection):
@@ -213,7 +223,7 @@ class EventWriter:
                 path=row["path"],
                 detection_class=row["class"],
             )
-        return self._execute(operation)
+        return self._execute(operation, model_id=model_id)
 
     def set_tracker(self, tracker_id: int) -> GenericModel:
         def operation(connection):
@@ -237,7 +247,7 @@ class EventWriter:
                 name=row["name"],
                 path=row["path"],
             )
-        return self._execute(operation)
+        return self._execute(operation, tracker_id=tracker_id)
 
     def set_loglevel(self, loglevel: int) -> None:
         def operation(connection):
@@ -248,7 +258,7 @@ class EventWriter:
                 """,
                 (loglevel,)
             )
-        return self._execute(operation)
+        return self._execute(operation, loglevel=loglevel)
 
     def set_recording_setting(self, activate: int) -> int:
         def operation(connection):
@@ -260,7 +270,7 @@ class EventWriter:
                 (activate,)
             )
             return activate
-        return self._execute(operation)
+        return self._execute(operation, activate=activate)
 
     def record_vehicle(self, session_id: str, track_id: int, vehicle_class: str,
                        confidence: float, detected_at: str | None = None) -> int:
@@ -280,7 +290,7 @@ class EventWriter:
             ).fetchone()
             return int(row["id"])
 
-        return self._execute(operation)
+        return self._execute(operation, session_id=session_id, track_id=track_id, vehicle_class=vehicle_class)
 
     def record_photo(self, photo_path: str, date: str) -> int:
         def operation(connection):
@@ -292,20 +302,24 @@ class EventWriter:
                 "SELECT id FROM photo WHERE path=?", (photo_path,)
             ).fetchone()
             return int(row["id"])
-        return self._execute(operation)
+        return self._execute(operation, photo_path=photo_path)
 
     def link_vehicle_to_photo(self, photo_id: int, vehicle_event_id: int) -> None:
         self._execute(lambda connection: connection.execute(
             "INSERT OR IGNORE INTO photo_vehicle_events(photo_id, vehicle_event_id) VALUES (?, ?)",
             (photo_id, vehicle_event_id),
-        ))
+        ), photo_id=photo_id, vehicle_event_id=vehicle_event_id)
 
     def stop(self) -> None:
         if not self._started:
             return
-        self._commands.put((None, None))
+        LOGGER.debug("Datenbank-Writer wird beendet: path=%s pending=%s", self.path, self._commands.qsize())
+        self._commands.put((None, None, {}))
         if self._thread is not None:
             self._thread.join(timeout=10)
+        if self._thread is not None and self._thread.is_alive():
+            LOGGER.error("Datenbank-Writer nach 10 Sekunden noch aktiv: path=%s", self.path)
+            return
         self._thread = None
         self._started = False
-        LOGGER.info("Event-Writer beendet")
+        LOGGER.info("Datenbank-Writer beendet: path=%s", self.path)

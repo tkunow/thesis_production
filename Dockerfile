@@ -28,4 +28,4 @@ COPY models/tracking ./models/tracking
 COPY --from=frontend /frontend/build ./static
 RUN mkdir -p /app/data /app/photo /app/log /app/backup
 EXPOSE 8000
-CMD ["uvicorn", "main:app", "--app-dir", "/app/src", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "/app/src/main.py"]

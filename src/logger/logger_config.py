@@ -82,12 +82,9 @@ class LoggerConfig(LoggerGateway, StreamLoggerGateway):
             logger.setLevel(logging.NOTSET)
 
     def start(self) -> None:
+        """Start file and console logging before the server creates its event loop."""
         logging.basicConfig(level=self._level, format=self._console_format)
         self._root.setLevel(self._level)
-
-        # Add log handler for websocket
-        self._stream_handler.start(asyncio.get_running_loop())
-        self._root.addHandler(self._stream_handler)
 
         # Add log handler for file
         for handler in self._handlers:
@@ -95,10 +92,18 @@ class LoggerConfig(LoggerGateway, StreamLoggerGateway):
 
         self._configure_endpoint_logger()
 
-    def stop(self) -> None:
-        # Remove log handler for websocket
+    def start_stream(self, loop: asyncio.AbstractEventLoop) -> None:
+        """Attach the live log stream to the application's running event loop."""
+        self._stream_handler.start(loop)
+        self._root.addHandler(self._stream_handler)
+
+    def stop_stream(self) -> None:
+        """Detach live subscribers while leaving file logging active."""
         self._root.removeHandler(self._stream_handler)
         self._stream_handler.stop()
+
+    def stop(self) -> None:
+        self.stop_stream()
         self._stream_handler.close()
 
         # Remove log handler for file

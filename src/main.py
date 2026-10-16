@@ -1,4 +1,4 @@
-"""Entry point: python src/main.py or uvicorn main:app --app-dir src."""
+"""Entry point: python src/main.py (owns logging and the server lifecycle)."""
 import asyncio
 import logging
 import os
@@ -27,47 +27,62 @@ def create_processing(settings, events):
     )
 
 
-@asynccontextmanager
-async def lifespan(app):
-    log_level = os.getenv("LOG_LEVEL", "INFO").upper()
-    logger = LoggerConfig(Path(PROJECT_DIR / "log"), log_level)
+def build_app(logger: LoggerConfig):
+    """Share the process-owned logger with the application services."""
+    @asynccontextmanager
+    async def lifespan(app):
+        database = None
+        processing = None
+        try:
+            logger.start_stream(asyncio.get_running_loop())
+            database = DBMapper(Path(os.getenv("DATABASE_PATH", str(PROJECT_DIR / "data" / "tracker.db"))))
+            await asyncio.to_thread(database.start)
+            settings = await asyncio.to_thread(database.get_settings)
 
-    database = DBMapper(Path(os.getenv("DATABASE_PATH", str(PROJECT_DIR / "data" / "tracker.db"))))
-    processing = None
+            frames = FrameStore()
+            events = ProcessService(database, frames)
+            processing = await asyncio.to_thread(create_processing, settings, events)
+            service = TrackerService(database, processing, frames, logger)
+            await asyncio.to_thread(processing.start)
+            app.state.gateway = service
+            LOGGER.info("Tracker gestartet")
+            yield
+        finally:
+            app.state.gateway = None
+
+            try:
+                try:
+                    if processing is not None:
+                        await asyncio.to_thread(processing.stop)
+                finally:
+                    if database is not None:
+                        await asyncio.to_thread(database.stop)
+                LOGGER.info("Tracker beendet")
+            finally:
+                logger.stop_stream()
+
+    return create_app(
+        lifespan=lifespan,
+        frontend_dir=Path(os.getenv("FRONTEND_DIR", str(PROJECT_DIR / "tracker" / "build"))),
+    )
+
+
+def main() -> None:
+    import uvicorn
+
+    logger = LoggerConfig(PROJECT_DIR / "log", os.getenv("LOG_LEVEL", "INFO").upper())
     try:
         logger.start()
-        await asyncio.to_thread(database.start)
-        settings = await asyncio.to_thread(database.get_settings)
-
-        frames = FrameStore()
-        events = ProcessService(database, frames)
-        processing = await asyncio.to_thread(create_processing, settings, events)
-        service = TrackerService(database, processing, frames, logger)
-        await asyncio.to_thread(processing.start)
-        app.state.gateway = service
-        LOGGER.info("Tracker gestartet")
-        yield
+        app = build_app(logger)
+        uvicorn.run(
+            app,
+            host=os.getenv("HOST", "0.0.0.0"),
+            port=int(os.getenv("PORT", "8000")),
+            log_config=None,
+        )
     finally:
-        app.state.gateway = None
-
-        try:
-            try:
-                if processing is not None:
-                    await asyncio.to_thread(processing.stop)
-            finally:
-                await asyncio.to_thread(database.stop)
-            LOGGER.info("Tracker beendet")
-        finally:
-            logger.stop()
-
-
-app = create_app(
-    lifespan=lifespan,
-    frontend_dir=Path(os.getenv("FRONTEND_DIR", str(PROJECT_DIR / "tracker" / "build"))),
-)
+        logger.stop()
 
 
 if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run(app, host=os.getenv("HOST", "0.0.0.0"), port=int(os.getenv("PORT", "8000")))
+    main()

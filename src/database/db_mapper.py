@@ -5,8 +5,9 @@ from database.db_writer import EventWriter
 from database.db_reader import EventReader
 from database.db_gateway import DBFrontendGateway, DBProcessingGateway
 from data_struct import *
+from logger.logger_config import LoggerType
 
-LOGGER = logging.getLogger("database")
+LOGGER = logging.getLogger(LoggerType.DATABASE.value)
 
 class DBMapper(DBFrontendGateway, DBProcessingGateway):
     def __init__(self, path: str | Path) -> None:
@@ -29,12 +30,13 @@ class DBMapper(DBFrontendGateway, DBProcessingGateway):
         if limit == 0:
             return []
         if index < 0:
+            LOGGER.debug("Fahrzeugabfrage mit ungültigem Offset: index=%s", index)
             return []
         return self.reader.get_vehicles(limit, index)
 
     def get_specific_vehicle_event(self, vehicle_id: int) -> VehicleEvent | None:
         if vehicle_id < 0:
-            LOGGER.error("vehicle_id needs to be bigger than 0")
+            LOGGER.debug("Abfrage mit ungültiger ID: vehicle_id=%s", vehicle_id)
             return None
         return self.reader.get_specific_vehicles(vehicle_id)
 
@@ -49,7 +51,7 @@ class DBMapper(DBFrontendGateway, DBProcessingGateway):
 
     def get_specific_model(self, model_id: int) -> DetectionModel | None:
         if model_id < 0:
-            LOGGER.error("model_id needs to be bigger than 0")
+            LOGGER.debug("Abfrage mit ungültiger ID: model_id=%s", model_id)
             return None
         return self.reader.get_specific_model(model_id)
 
@@ -61,7 +63,7 @@ class DBMapper(DBFrontendGateway, DBProcessingGateway):
 
     def get_specific_tracker(self, tracker_id: int) -> GenericModel | None:
         if tracker_id < 0:
-            LOGGER.error("tracker_id needs to be bigger than 0")
+            LOGGER.debug("Abfrage mit ungültiger ID: tracker_id=%s", tracker_id)
             return None
         return self.reader.get_specific_tracker(tracker_id)
 

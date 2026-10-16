@@ -4,7 +4,7 @@ import asyncio
 
 from controller.controller_gateway import TrackerGateway
 from controller.frame_store import FrameStore
-from controller.log_handler import LogStreamHandler
+from logger.logger_config_gateway import StreamLoggerGateway
 from processing.processing_controller import ProcessingController
 from database.db_gateway import DBFrontendGateway
 from data_struct import GenericItem, GenericModel, Roi, RoiConfig, Settings, Stream, TriggerLine, VehicleCount, VehicleEvent, DetectionModel
@@ -18,7 +18,7 @@ class TrackerService(TrackerGateway):
             database: DBFrontendGateway,
             process_controller: ProcessingController,
             frame_store: FrameStore,
-            log_handler: LogStreamHandler
+            log_handler: StreamLoggerGateway
     ) -> None:
         self._database = database
         self._process_controller = process_controller

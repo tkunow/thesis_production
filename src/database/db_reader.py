@@ -1,11 +1,15 @@
 import sqlite3
+import logging
 from pathlib import Path
-from contextlib import closing
+from contextlib import closing, contextmanager
+from time import monotonic
 from typing import Any
 
 from database.schema import REQUIRED_TABLES
 from data_struct import *
+from logger.logger_config import LoggerType
 
+LOGGER = logging.getLogger(LoggerType.DATABASE.value)
 
 class EventReader:
     """Opens short-lived read-only connections for API queries."""
@@ -17,13 +21,31 @@ class EventReader:
         if not self.path.exists():
             raise FileNotFoundError(f"Datenbank nicht gefunden: {self.path}")
         connection = sqlite3.connect(f"{self.path.resolve().as_uri()}?mode=ro", uri=True)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA query_only=ON")
-        connection.execute("PRAGMA busy_timeout=5000")
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA query_only=ON")
+            connection.execute("PRAGMA busy_timeout=5000")
+        except Exception:
+            connection.close()
+            raise
         return connection
 
+    @contextmanager
+    def _read_connection(self, operation: str, **context: Any):
+        started = monotonic()
+        try:
+            with closing(self._connect()) as connection:
+                yield connection
+        except Exception:
+            LOGGER.exception("Datenbank-Lesevorgang fehlgeschlagen: operation=%s context=%s path=%s",
+                             operation, context, self.path)
+            raise
+        else:
+            LOGGER.debug("Datenbank-Lesevorgang abgeschlossen: operation=%s context=%s duration_ms=%.1f",
+                         operation, context, (monotonic() - started) * 1000)
+
     def verify(self) -> None:
-        with closing(self._connect()) as connection:
+        with self._read_connection("verify") as connection:
             tables = {
                 row[0] for row in connection.execute(
                     "SELECT name FROM sqlite_master WHERE type='table'"
@@ -34,7 +56,7 @@ class EventReader:
                 raise RuntimeError(f"Datenbanktabellen fehlen: {sorted(missing)}")
 
     def get_vehicle_count(self) -> VehicleCount:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_vehicle_count") as connection:
             row = connection.execute("SELECT total, today, week FROM vehicle_count").fetchone()
             return VehicleCount(
                 today=row["today"] or 0,
@@ -43,7 +65,7 @@ class EventReader:
             )
 
     def get_vehicles(self, limit: int, index: int) -> list[VehicleEvent]:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_vehicles", limit=limit, index=index) as connection:
             rows = connection.execute(
                 """
                     SELECT vt.id AS vehicle_id, vt.detected_at, vt.session_id, vt.track_id, vt.vehicle_class, vt.confidence,
@@ -71,7 +93,7 @@ class EventReader:
             ) for row in rows]))
 
     def get_specific_vehicles(self, vehicle_id: int) -> VehicleEvent | None:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_specific_vehicles", vehicle_id=vehicle_id) as connection:
             row = connection.execute(
                 """
                     SELECT vt.id AS vehicle_id, vt.detected_at, vt.session_id, vt.track_id, vt.vehicle_class, vt.confidence,
@@ -97,7 +119,7 @@ class EventReader:
             ) if row is not None else None
 
     def get_backup(self) -> list[GenericItem]:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_backup") as connection:
             rows = connection.execute(
                 """
                     Select *
@@ -111,7 +133,7 @@ class EventReader:
             ) for row in rows]))
 
     def get_settings(self) -> Settings:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_settings") as connection:
             setting = connection.execute(
                 """
                     SELECT s.recording, s.source, s.backup_path, s.photo_path, s.loglevel, s.log_path, s.trigger_line, s.trigger_active, s.roi, s.roi_active,
@@ -175,7 +197,7 @@ class EventReader:
 
     # TODO: Lösche falls nur /api/status nutzt.
     def get_trigger_active(self) -> int:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_trigger_active") as connection:
             row = connection.execute(
                 """ 
                     SELECT trigger_active FROM settings
@@ -185,7 +207,7 @@ class EventReader:
 
     # TODO: Lösche falls nur /api/status nutzt.
     def get_roi_active(self) -> int:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_roi_active") as connection:
             row = connection.execute(
                 """ 
                     SELECT roi_active FROM settings
@@ -194,7 +216,7 @@ class EventReader:
             return int(dict(row)["roi_active"])
 
     def get_models(self) -> list[DetectionModel]:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_models") as connection:
             rows = connection.execute(
                 """SELECT id, name, path, class
                     FROM model 
@@ -208,7 +230,7 @@ class EventReader:
             ) for row in rows]))
 
     def get_current_model(self) -> DetectionModel:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_current_model") as connection:
             row = connection.execute(
                 """SELECT model.id, model.name, model.path, model.class
                     FROM settings 
@@ -224,7 +246,7 @@ class EventReader:
             )
 
     def get_specific_model(self, model_id: int) -> DetectionModel | None:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_specific_model", model_id=model_id) as connection:
             row = connection.execute(
                 """SELECT id, name, path , class
                     FROM model 
@@ -239,7 +261,7 @@ class EventReader:
             ) if row is not None else None
 
     def get_trackers(self) -> list[GenericModel]:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_trackers") as connection:
             rows = connection.execute(
                 """SELECT id, name, path
                     FROM tracker 
@@ -252,7 +274,7 @@ class EventReader:
             ) for row in rows]))
 
     def get_current_tracker(self) -> GenericModel:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_current_tracker") as connection:
             row = connection.execute(
                 """SELECT tracker.id, tracker.name, tracker.path
                     FROM settings 
@@ -267,7 +289,7 @@ class EventReader:
             )
 
     def get_specific_tracker(self, tracker_id: int) -> GenericModel | None:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_specific_tracker", tracker_id=tracker_id) as connection:
             row = connection.execute(
                 """SELECT id, name, path 
                     FROM tracker 
@@ -282,7 +304,7 @@ class EventReader:
 
     # TODO: Prüfe ob wirklich genutz oder schon durch get_settings abgedeckt
     def get_recording_setting(self) -> dict[str, str]:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_recording_setting") as connection:
             row = connection.execute(
                 """SELECT photo_path
                     FROM settings
@@ -293,7 +315,7 @@ class EventReader:
 
     # TODO: Prüfe ob wirklich genutz oder schon durch get_settings abgedeckt
     def get_loglevel(self) -> dict[str, int]:
-        with closing(self._connect()) as connection:
+        with self._read_connection("get_loglevel") as connection:
             row = connection.execute(
                 """ SELECT loglevel
                     FROM settings

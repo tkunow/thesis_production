@@ -14,8 +14,12 @@ from .custom_types import Line, Point, Rectangle
 from .preprocessing import FrameProcessing
 from .model import PrepareModel
 from .processing_controller import ProcessingController
+from logger.logger_config import LoggerType
+from logger.performance import PERFORMANCE
 
-LOGGER = logging.getLogger("image-processing")
+LOGGER = logging.getLogger(LoggerType.PROCESSING.value)
+PERFORMANCE_LOGGER = logging.getLogger(LoggerType.PERFORMANCE.value)
+
 BASE_DIR = Path(__file__).resolve().parent
 
 
@@ -25,7 +29,9 @@ def resolve_asset_path(path: str) -> str:
     candidates = [asset] if asset.is_absolute() else [BASE_DIR / asset, root / asset]
     for candidate in candidates:
         if candidate.is_file():
+            LOGGER.debug("Asset gefunden: path=%s", candidate.resolve())
             return str(candidate.resolve())
+    LOGGER.error("Modell- oder Trackerdatei fehlt: path=%s", path)
     raise FileNotFoundError(f"Model or tracker asset not found: {path}")
 
 
@@ -87,6 +93,8 @@ class StreamView(ProcessingController):
                            size == (self.frame_processing.roi.get_height(), self.frame_processing.roi.get_width()))
             model = self.model if reuse_model else PrepareModel(
                 settings.current_model.name, resolve_asset_path(settings.current_model.path))
+            LOGGER.debug("Verarbeitung wird konfiguriert: model_id=%s tracker_id=%s roi_size=%s reuse_model=%s",
+                         settings.current_model.id, settings.current_tracker.id, size, reuse_model)
             try:
                 if not reuse_model:
                     if size == (640, 640):
@@ -114,6 +122,8 @@ class StreamView(ProcessingController):
                 )
                 counter.track_add_args["rect"] = False
             except Exception:
+                LOGGER.exception("Verarbeitungskonfiguration fehlgeschlagen: model_id=%s tracker_id=%s",
+                                 settings.current_model.id, settings.current_tracker.id)
                 if not reuse_model:
                     self._cleanup_model(model)
                 raise
@@ -124,19 +134,23 @@ class StreamView(ProcessingController):
                 self.model, self.frame_processing, self.vehicle_counter = model, processing, counter
                 self.session_id = session_id
                 self._generation += 1
+                PERFORMANCE.reset(session_id, self._generation)
                 self._tracking_frame = None
                 self._tracking_condition.notify_all()
             with self._fps_lock:
                 self._tracking_fps = self._tracking_fps_updated = self._last_frame_at = None
             if previous_model is not None and previous_model is not model:
                 self._cleanup_model(previous_model)
+            LOGGER.info("Verarbeitung konfiguriert: session_id=%s generation=%s model_id=%s tracker_id=%s width=%s height=%s fps=%s roi_size=%s recording=%s",
+                        session_id, self._generation, settings.current_model.id, settings.current_tracker.id,
+                        stream.width, stream.height, stream.fps, size, settings.recording)
 
     @staticmethod
     def _cleanup_model(model) -> None:
         try:
             model._cleanup_model()
         except OSError:
-            LOGGER.exception("Modellexport konnte nicht entfernt werden")
+            LOGGER.exception("Modellexport konnte nicht entfernt werden: path=%s", model.updated_model)
 
     def get_tracking_fps(self) -> float | None:
         with self._fps_lock:
@@ -159,9 +173,11 @@ class StreamView(ProcessingController):
             self._stop_event.clear()
             self._thread = threading.Thread(target=self.run, name="video-capture", daemon=True)
             self._thread.start()
+            LOGGER.info("Videoverarbeitung gestartet: session_id=%s", self.session_id)
 
     def stop(self) -> None:
         with self._lifecycle_lock:
+            LOGGER.debug("Videoverarbeitung wird beendet: session_id=%s", self.session_id)
             self._stop_event.set()
             with self._tracking_condition:
                 self._tracking_frame = None
@@ -169,19 +185,23 @@ class StreamView(ProcessingController):
             if self._thread is not None:
                 self._thread.join(timeout=15)
                 if self._thread.is_alive():
+                    LOGGER.error("Videoverarbeitung nach 15 Sekunden noch aktiv: session_id=%s", self.session_id)
                     raise RuntimeError("Videostream oder Tracking blockiert beim Beenden")
                 self._thread = None
             with self._fps_lock:
                 self._last_frame_at = self._tracking_fps = self._tracking_fps_updated = None
+            LOGGER.info("Videoverarbeitung beendet: session_id=%s", self.session_id)
 
     def _publish_capture(self, generation, frame) -> None:
+        received_at = time.monotonic()
         with self._tracking_condition:
             if generation != self._generation or self._stop_event.is_set():
                 return
-            self._tracking_frame = (generation, frame)
+            PERFORMANCE.capture(dropped=self._tracking_frame is not None)
+            self._tracking_frame = (generation, frame, received_at)
             self._tracking_condition.notify_all()
 
-    def _process_frame(self, generation, frame) -> bool:
+    def _process_frame(self, generation, frame, received_at) -> bool:
         with self._tracker_lock:
             if generation != self._generation or self._stop_event.is_set():
                 return False
@@ -193,12 +213,18 @@ class StreamView(ProcessingController):
                 self.frame_processing.process(frame), original_frame=frame,
                 roi_offset=(roi_start.x, roi_start.y),
             )
+            encode_started = time.monotonic()
             success, encoded = cv2.imencode(".jpg", results.plot_im,
                                            [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality])
+            PERFORMANCE.observe("jpeg_encode", (time.monotonic() - encode_started) * 1000)
             if success:
                 self.process_events.on_frame(encoded.tobytes())
                 with self._fps_lock:
                     self._last_frame_at = time.monotonic()
+            else:
+                LOGGER.warning("Frame konnte nicht als JPEG kodiert werden: generation=%s", generation)
+            PERFORMANCE.observe("frame_age", (time.monotonic() - received_at) * 1000)
+            PERFORMANCE.processed(len(self.vehicle_counter._pending_events))
             return True
 
     def run_tracking(self) -> None:
@@ -207,28 +233,37 @@ class StreamView(ProcessingController):
         processed = 0
         while not self._stop_event.is_set():
             with self._tracking_condition:
-                self._tracking_condition.wait_for(lambda: self._stop_event.is_set() or self._tracking_frame is not None)
+                self._tracking_condition.wait_for(
+                    lambda: self._stop_event.is_set() or self._tracking_frame is not None, timeout=1.0
+                )
                 if self._stop_event.is_set():
                     break
-                generation, frame = self._tracking_frame
+                pending_frame = self._tracking_frame
                 self._tracking_frame = None
+            if pending_frame is None:
+                with self._tracker_lock:
+                    PERFORMANCE.log_if_due(PERFORMANCE_LOGGER)
+                continue
+            generation, frame, received_at = pending_frame
             if generation != generation_seen:
                 generation_seen, started, processed = generation, time.monotonic(), 0
             try:
-                if self._process_frame(generation, frame):
+                if self._process_frame(generation, frame, received_at):
                     processed += 1
             except Exception:
-                LOGGER.exception("Tracking eines Frames fehlgeschlagen")
+                LOGGER.exception("Tracking eines Frames fehlgeschlagen: generation=%s", generation)
             now = time.monotonic()
             elapsed = now - started
             if elapsed >= 1:
                 with self._tracker_lock:
                     if generation == self._generation:
+                        tracking_fps = processed / elapsed
                         with self._fps_lock:
-                            self._tracking_fps = processed / elapsed
+                            self._tracking_fps = tracking_fps
                             self._tracking_fps_updated = now
-                        LOGGER.info("Tracking-FPS: %.2f", processed / elapsed)
                 started, processed = now, 0
+            with self._tracker_lock:
+                PERFORMANCE.log_if_due(PERFORMANCE_LOGGER)
 
     def _open_capture(self, stream):
         capture = cv2.VideoCapture(stream.source)
@@ -255,7 +290,10 @@ class StreamView(ProcessingController):
                 with self._tracking_condition:
                     generation, stream = self._generation, self.settings.stream.model_copy(deep=True)
                 try:
+                    LOGGER.debug("Videoverbindung wird geöffnet: generation=%s", generation)
                     self._capture = self._open_capture(stream)
+                    LOGGER.info("Videoverbindung geöffnet: generation=%s width=%s height=%s fps=%s",
+                                generation, stream.width, stream.height, stream.fps)
                     while not self._stop_event.is_set():
                         with self._tracking_condition:
                             if generation != self._generation:
@@ -263,6 +301,9 @@ class StreamView(ProcessingController):
                         started = time.monotonic()
                         success, frame = self._capture.read()
                         if not success:
+                            if not self._stop_event.is_set() and generation == self._generation:
+                                LOGGER.warning("Videostream liefert keine Frames: generation=%s retry_in_s=%s",
+                                               generation, self.reconnect_delay)
                             break
                         self._publish_capture(generation, frame)
                         if stream.fps is not None:
@@ -272,11 +313,13 @@ class StreamView(ProcessingController):
                                     timeout=max(0, 1 / stream.fps - (time.monotonic() - started)),
                                 )
                 except Exception:
-                    LOGGER.exception("Videostream unterbrochen")
+                    LOGGER.exception("Videoverbindung fehlgeschlagen: generation=%s retry_in_s=%s",
+                                     generation, self.reconnect_delay)
                 finally:
                     if self._capture is not None:
                         self._capture.release()
                         self._capture = None
+                        LOGGER.debug("Videoverbindung geschlossen: generation=%s", generation)
                 with self._tracking_condition:
                     self._tracking_condition.wait_for(
                         lambda: self._stop_event.is_set() or generation != self._generation,

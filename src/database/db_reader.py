@@ -7,10 +7,9 @@ from typing import Any
 
 from database.schema import REQUIRED_TABLES
 from data_struct import *
+from logger.logger_config import LoggerType
 
-
-LOGGER = logging.getLogger("database")
-
+LOGGER = logging.getLogger(LoggerType.DATABASE.value)
 
 class EventReader:
     """Opens short-lived read-only connections for API queries."""

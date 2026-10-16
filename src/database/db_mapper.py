@@ -5,8 +5,9 @@ from database.db_writer import EventWriter
 from database.db_reader import EventReader
 from database.db_gateway import DBFrontendGateway, DBProcessingGateway
 from data_struct import *
+from logger.logger_config import LoggerType
 
-LOGGER = logging.getLogger("database")
+LOGGER = logging.getLogger(LoggerType.DATABASE.value)
 
 class DBMapper(DBFrontendGateway, DBProcessingGateway):
     def __init__(self, path: str | Path) -> None:

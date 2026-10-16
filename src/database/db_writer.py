@@ -10,9 +10,10 @@ from typing import Any, Callable
 
 from .schema import initialize_schema, TABLES
 from data_struct import GenericModel, LineConfig, Roi, RoiConfig, Stream, TriggerLine, DetectionModel
+from logger.logger_config import LoggerType
 
+LOGGER = logging.getLogger(LoggerType.DATABASE.value)
 
-LOGGER = logging.getLogger("database")
 Operation = Callable[[sqlite3.Connection], Any]
 Command = tuple[Operation | None, Future | None, dict[str, Any]]
 

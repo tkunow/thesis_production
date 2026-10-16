@@ -17,6 +17,7 @@ from .processing_controller import ProcessingController
 from logger.logger_config import LoggerType
 
 LOGGER = logging.getLogger(LoggerType.PROCESSING.value)
+PERFORMANCE_LOGGER = logging.getLogger(LoggerType.PERFORMANCE.value)
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -241,10 +242,15 @@ class StreamView(ProcessingController):
             if elapsed >= 1:
                 with self._tracker_lock:
                     if generation == self._generation:
+                        tracking_fps = processed / elapsed
                         with self._fps_lock:
-                            self._tracking_fps = processed / elapsed
+                            self._tracking_fps = tracking_fps
                             self._tracking_fps_updated = now
-                        LOGGER.debug("Tracking-Leistung: generation=%s fps=%.2f", generation, processed / elapsed)
+                        # One sample per measurement window; extend with further metrics here.
+                        PERFORMANCE_LOGGER.info(
+                            "session_id=%s generation=%s tracking_fps=%.2f processed_frames=%s interval_s=%.3f",
+                            self.session_id, generation, tracking_fps, processed, elapsed,
+                        )
                 started, processed = now, 0
 
     def _open_capture(self, stream):

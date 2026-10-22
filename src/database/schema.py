@@ -12,8 +12,7 @@ CREATE TABLE IF NOT EXISTS vehicle_events (
     session_id TEXT NOT NULL,
     track_id INTEGER NOT NULL,
     vehicle_class TEXT NOT NULL,
-    confidence REAL NOT NULL,
-    UNIQUE (session_id, track_id)
+    confidence REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS photo_vehicle_events (
     photo_id INTEGER NOT NULL REFERENCES photo(id) ON DELETE CASCADE,
